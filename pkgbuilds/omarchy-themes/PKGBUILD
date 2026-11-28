@@ -19,9 +19,9 @@
 #
 # Local build without the network: OMARCHY_SRC=<git repo holding _commit>
 pkgname=omarchy-themes
-_commit=d0190471dc347c3ff84a16155d310e857f82296a
+_commit=e19b1c63d242d4426823ac8829c263e014750e13
 pkgver=2026.11.28
-pkgrel=1
+pkgrel=2
 pkgdesc='Built-in themes for Omarchy on Artix'
 arch=('any')
 url='https://github.com/omacom/omarchy'
