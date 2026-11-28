@@ -9,7 +9,7 @@
 
 pkgname=localsend
 pkgver=1.18.2
-pkgrel=1
+pkgrel=2
 pkgdesc="An open source cross-platform alternative to AirDrop"
 arch=('aarch64')
 url="https://github.com/localsend/localsend"
@@ -31,7 +31,22 @@ package() {
   install -Dm755 "$srcdir/localsend-cli" "$dest/localsend-cli"
 
   install -dm755 "$pkgdir/usr/bin"
-  ln -s "/usr/lib/$pkgname/localsend_app" "$pkgdir/usr/bin/$pkgname"
+  # A wrapper, not a symlink: GTK3's GL renderer (which Flutter draws through)
+  # compiles GLSL 3.30 shaders, and Panfrost (the uConsole's Mali-G610) reports
+  # desktop GL 3.2 / GLSL 1.50, so every shader failed and the window stayed
+  # an empty translucent frame. The hardware handles 3.3; Mesa just doesn't
+  # advertise it. GDK_GL=gles fixes GTK's shaders but Flutter still draws
+  # nothing, software GL fails the same way, and X11 segfaults. (Panfrost
+  # sessions that export GLSL 320 for Hyprland made it worse: see the script.)
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/$pkgname" <<'END'
+#!/bin/sh
+# LocalSend needs GLSL 3.30, which Panfrost has but doesn't advertise. Set,
+# not defaulted: the uConsole's session exports MESA_GLSL_VERSION_OVERRIDE=320
+# for Hyprland's GLES, and GL 3.3 with GLSL 3.20 crashes on start.
+export MESA_GL_VERSION_OVERRIDE=3.3
+export MESA_GLSL_VERSION_OVERRIDE=330
+exec /usr/lib/localsend/localsend_app "$@"
+END
   ln -s "/usr/lib/$pkgname/localsend-cli" "$pkgdir/usr/bin/$pkgname-cli"
 
   install -Dm644 "$dest/data/flutter_assets/assets/img/logo-512.png" \
