@@ -42,11 +42,11 @@
 #   that exists, CI cannot build this recipe.
 pkgbase=omarchy
 pkgname=('omarchy' 'omarchy-settings')
-_commit=277c4c34f43d2dbfea646ecc58eeb1b23c270b10
+_commit=172e4706c15c5ebebe3b69ae4ca36a505b1a1a13
 _tag=4.6.0
-_since=87
-_artix_commit=1ea81e02aa722bbcd846dc28830d8a68d8df56a8
-_series=362
+_since=95
+_artix_commit=ef58b3537f3c4a459361cfbe360c2b84f97f657f
+_series=363
 pkgver=${_tag}.r${_since}.g${_commit:0:7}.a${_series}
 pkgrel=1
 pkgdesc='Omarchy for Artix: upstream at the omarchy-artix PIN plus the Artix patch series'
