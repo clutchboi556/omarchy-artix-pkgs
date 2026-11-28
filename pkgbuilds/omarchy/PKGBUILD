@@ -48,7 +48,7 @@ _since=105
 _artix_commit=30c23d0eb0bdf7cef668915292e26d78bca8f3a7
 _series=368
 pkgver=${_tag}.r${_since}.g${_commit:0:7}.a${_series}
-pkgrel=1
+pkgrel=2
 pkgdesc='Omarchy for Artix: upstream at the omarchy-artix PIN plus the Artix patch series'
 arch=('x86_64' 'aarch64')
 url='https://github.com/clutchboi556/omarchy-artix'
@@ -165,7 +165,10 @@ package_omarchy() {
   install -Dm644 default/libalpm/hooks/10-omarchy-hyprland-reload-pause.hook "$pkgdir/usr/share/libalpm/hooks/10-omarchy-hyprland-reload-pause.hook"
   install -Dm644 default/libalpm/hooks/90-omarchy-hyprland-reload-resume.hook "$pkgdir/usr/share/libalpm/hooks/90-omarchy-hyprland-reload-resume.hook"
 
-  cp -a install migrations shell "$pkgdir/usr/share/omarchy/"
+  # icons/: the icon sets omarchy-theme-set-icons draws into the user's icon
+  # dir ($OMARCHY_PATH/icons/<set>). Without it Omarchy's own launchers
+  # (omarchy-browser, omarchy-terminal, ...) have no icon and show the logo.
+  cp -a icons install migrations shell "$pkgdir/usr/share/omarchy/"
   install -Dm644 version "$pkgdir/usr/share/omarchy/version"
 
   # New users start with every migration that exists now marked done, as
