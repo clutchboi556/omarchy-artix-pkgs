@@ -190,14 +190,18 @@ _etc_ship=(
   etc/modprobe.d/omarchy-usb-autosuspend.conf
   etc/NetworkManager/conf.d/omarchy-connectivity.conf
   etc/NetworkManager/conf.d/omarchy-wifi-powersave.conf
+  etc/pam.d/greetd-greeter
+  etc/pam.d/omarchy-login
   etc/pipewire/client.conf.d/50-omarchy-rtkit.conf
   etc/pipewire/jack.conf.d/50-omarchy-rtkit.conf
   etc/profile.d/omarchy.sh
   etc/sudoers.d/omarchy-dns
   etc/sudoers.d/omarchy-locale-generate
   etc/sudoers.d/omarchy-passwd-tries
+  etc/sudoers.d/omarchy-sudo-no-lecture
   etc/sudoers.d/omarchy-sudo-timeout
   etc/sudoers.d/omarchy-theme-browser
+  etc/sudoers.d/omarchy-theme-login
   etc/sysctl.d/90-omarchy-arp.conf
   etc/sysctl.d/90-omarchy-file-watchers.conf
   etc/sysctl.d/99-omarchy-nmi-watchdog.conf
@@ -212,13 +216,16 @@ _etc_ship=(
 # Left out, with the reason:
 #   cups/*, nsswitch.conf, security/faillock.conf, plymouth/plymouthd.conf
 #       upstream force-copies these over files Artix packages own (etc-overrides)
+#   initcpio/*            the omarchy-splash boot hook; the splash needs a
+#                         systemd-boot credential and systemd's stop units, and
+#                         its migration (1795834060) is in migrations.skip
 #   mkinitcpio.conf.d/*   Artix uses mkinitcpio, so these would apply: they add
 #                         plymouth and btrfs-overlayfs hooks these boxes lack
 #   limine-entry-tool.d/* x86 limine boot stack
 #   intel_lpmd/*          intel-lpmd is in no repo here, and the profile is only
 #                         read through a systemd/ drop-in on intel_lpmd.service
-#   sddm.conf.d/*         10-wayland switches sddm to a Hyprland greeter; the
-#                         theme ships below, so 10-theme is a one-line opt-in
+#   sddm.conf.d/*         upstream dropped SDDM for greetd (d0190471d); the
+#                         boxes still run sddm with their own theme
 #   sudoers.d/omarchy-tzupdate  names timedatectl, which is systemd
 #   sysctl.d/99-omarchy-sysctl.conf  swappiness=150 and friends, tuned for zram
 #   systemd/**            does nothing under dinit, and its presence makes
@@ -230,10 +237,10 @@ _etc_ship=(
 #                         R! of /usr/lib/modules/.old into an `e` rule left to
 #                         systemd-tmpfiles-clean.timer; dinit never runs a
 #                         --clean pass, so the old modules would pile up
-_etc_skip_re='^etc/(cups/|nsswitch\.conf$|security/faillock\.conf$|plymouth/|mkinitcpio\.conf\.d/|limine-entry-tool\.d/|intel_lpmd/|sddm\.conf\.d/|sudoers\.d/omarchy-tzupdate$|sysctl\.d/99-omarchy-sysctl\.conf$|systemd/|sysusers\.d/|tmpfiles\.d/(omarchy-nopasswd-sudo|omarchy-zswap|linux-modules-cleanup)\.conf$)'
+_etc_skip_re='^etc/(cups/|initcpio/|nsswitch\.conf$|security/faillock\.conf$|plymouth/|mkinitcpio\.conf\.d/|limine-entry-tool\.d/|intel_lpmd/|sddm\.conf\.d/|sudoers\.d/omarchy-tzupdate$|sysctl\.d/99-omarchy-sysctl\.conf$|systemd/|sysusers\.d/|tmpfiles\.d/(omarchy-nopasswd-sudo|omarchy-zswap|linux-modules-cleanup)\.conf$)'
 
 package_omarchy-settings() {
-  pkgdesc='Omarchy for Artix: default configs, /etc/skel, fonts, icons and themes for the greeter and boot splash'
+  pkgdesc='Omarchy for Artix: default configs, /etc/skel, fonts, icons, the boot-splash theme and the greetd login files'
   depends=('bash' 'curl' 'gum' 'sudo' 'hicolor-icon-theme')
   # Dropped from upstream: plymouth (no boot splash here), and the install
   # scriptlet, whose job is the etc-overrides and the revoke-hook handover.
@@ -325,12 +332,12 @@ package_omarchy-settings() {
     esac
   done
 
-  # Greeter and boot-splash themes: assets only, nothing switched on.
-  install -d -m 0755 "$pkgdir/usr/share/sddm/themes" "$pkgdir/usr/share/plymouth/themes/omarchy"
-  cp -a default/sddm/omarchy "$pkgdir/usr/share/sddm/themes/"
+  # Boot-splash theme: assets only, nothing switched on. Upstream deleted its
+  # SDDM theme with the move to greetd (d0190471d); no box here used it.
+  install -d -m 0755 "$pkgdir/usr/share/plymouth/themes/omarchy"
   cp -a default/plymouth/. "$pkgdir/usr/share/plymouth/themes/omarchy/"
-  find "$pkgdir/usr/share/sddm/themes/omarchy" "$pkgdir/usr/share/plymouth/themes/omarchy" -type d -exec chmod 0755 {} +
-  find "$pkgdir/usr/share/sddm/themes/omarchy" "$pkgdir/usr/share/plymouth/themes/omarchy" -type f -exec chmod 0644 {} +
+  find "$pkgdir/usr/share/plymouth/themes/omarchy" -type d -exec chmod 0755 {} +
+  find "$pkgdir/usr/share/plymouth/themes/omarchy" -type f -exec chmod 0644 {} +
 
   install -Dm644 default/fonts/omarchy/omarchy.ttf "$pkgdir/usr/share/fonts/omarchy/omarchy.ttf"
 
