@@ -11,11 +11,19 @@ OUT=${OUT:-out}
 TAG=${TAG:-omartix-testing-${ARCH:-$(uname -m)}}
 
 shopt -s nullglob
-files=("$OUT"/publish/*)
-if (( ${#files[@]} )); then
-  # --clobber makes a retry after a half-finished upload safe.
-  retry gh release upload "$TAG" "${files[@]}" --clobber
-fi
+# Packages before the database, in two separate uploads: one upload of both
+# let the new db go live while a package it lists was still uploading, and a
+# box updating in that second got a 404 for it (workstation, 2026-11-29).
+# --clobber makes a retry after a half-finished upload safe.
+pkgs=() dbs=()
+for f in "$OUT"/publish/*; do
+  case ${f##*/} in
+    *.pkg.tar.*) pkgs+=("$f") ;;
+    *) dbs+=("$f") ;;
+  esac
+done
+(( ${#pkgs[@]} )) && retry gh release upload "$TAG" "${pkgs[@]}" --clobber
+(( ${#dbs[@]} )) && retry gh release upload "$TAG" "${dbs[@]}" --clobber
 sort -u "$OUT/stale" | while read -r a; do
   [[ -n $a ]] || continue
   retry -n 3 gh release delete-asset "$TAG" "$a" --yes 2>/dev/null && echo "removed $a" || true
