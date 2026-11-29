@@ -21,6 +21,32 @@ sort -u "$OUT/stale" | while read -r a; do
   retry -n 3 gh release delete-asset "$TAG" "$a" --yes 2>/dev/null && echo "removed $a" || true
 done
 
+# Heal the db's twin names. Each of <repo>.db/.files is published twice, as
+# itself and as .tar.gz, with identical content and .sig. An upload that dies
+# after --clobber deleted the old copy (a GitHub 502, 2026-11-29) leaves one
+# name missing, and a run with nothing to build never republishes it -- pacman
+# doesn't mind, but promote.sh copies every name and fails. Restore a missing
+# name from its twin.
+REPO=${TAG%-*}
+assets=$(retry gh release view "$TAG" --json assets -q '.assets[].name')
+heal=$(mktemp -d)
+for k in db files; do
+  for s in "" .sig; do
+    a=$REPO.$k$s b=$REPO.$k.tar.gz$s
+    have_a=$(grep -cxF -- "$a" <<<"$assets" || true)
+    have_b=$(grep -cxF -- "$b" <<<"$assets" || true)
+    if (( have_a && !have_b )); then src=$a dst=$b
+    elif (( have_b && !have_a )); then src=$b dst=$a
+    else continue
+    fi
+    retry gh release download "$TAG" --clobber -D "$heal" -p "$src"
+    mv "$heal/$src" "$heal/$dst"
+    retry gh release upload "$TAG" "$heal/$dst" --clobber
+    echo "restored $dst from $src"
+  done
+done
+rm -rf "$heal"
+
 if [[ -s $OUT/failed ]]; then
   echo "::error::did not build: $(tr '\n' ' ' <"$OUT/failed")"
   exit 1
