@@ -12,7 +12,8 @@
 #                          for sd-bus/sd-login against elogind's libelogind,
 #                          which has both: systemd-libs in its depends becomes
 #                          libelogind, and pkg-config's libsystemd resolves to
-#                          libelogind (build root only). Say why.
+#                          libelogind (build root only), and pkgrel gets a
+#                          .1 so ours sorts above omarchy's build. Say why.
 #                          ahead=GROUP carries a group of recipes only while
 #                          any member's version is newer than the distro's
 #                          own, and then carries every member, so they stay
@@ -107,7 +108,6 @@ mirror  gliff x86_64
 mirror  hype x86_64
 mirror  monologue x86_64
 mirror  omaview x86_64
-mirror  owe x86_64
 mirror  owe-lockfeed x86_64
 mirror  qtengine x86_64
 mirror  signed x86_64
@@ -126,7 +126,9 @@ omarchy omaview
 # elogind: owed's power.c watches logind/UPower over sd-bus and finds its
 # session with sd-login; meson wants libsystemd, which Armtix lacks (pkgs run
 # 46313882609, 2026-11-29). libelogind 257 has every call it makes.
-omarchy owe aarch64 elogind
+# x86_64 too: omarchy's x86_64 build (mirrored until 2026-11-29) links
+# libsystemd.so.0, which Artix lacks, so owed could not start there.
+omarchy owe aarch64,x86_64 elogind
 omarchy owe-lockfeed
 omarchy signed
 omarchy yay

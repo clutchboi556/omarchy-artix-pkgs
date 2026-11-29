@@ -232,8 +232,13 @@ while read -r src name arches opts; do
   # artix-archlinux-support, as above), and a libsystemd.pc that only requires
   # libelogind goes on this recipe's PKG_CONFIG_PATH -- never into the root,
   # where another recipe's optional libsystemd probe would find it.
+  # pkgrel gets a .1: our build differs from omarchy's at the same version,
+  # and must sort above it so a box holding omarchy's (x86_64 mirror until
+  # 2026-11-29, links libsystemd.so.0) upgrades to ours.
   if [[ -n ${ELOGIND[$name]:-} ]]; then
     sed -i -E "s/(^|[ ('\"])systemd-libs([ )'\"]|\$)/\1libelogind\2/g" "$dst/PKGBUILD"
+    sed -i -E 's/^pkgrel=([0-9]+(\.[0-9]+)?)[[:space:]]*$/pkgrel=\1.1/' "$dst/PKGBUILD"
+    grep -Eq '^pkgrel=[0-9.]+\.1$' "$dst/PKGBUILD" || { echo "::error::$name: elogind could not suffix pkgrel" >&2; echo "$name" >>"$OUT/failed"; continue; }
     mkdir -p "$dst/elogind-pc"
     printf 'Name: libsystemd\nDescription: elogind standing in for libsystemd\nVersion: 257\nRequires: libelogind\n' \
       >"$dst/elogind-pc/libsystemd.pc"
