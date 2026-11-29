@@ -207,11 +207,13 @@ _etc_ship=(
   etc/sudoers.d/omarchy-theme-login
   etc/sysctl.d/90-omarchy-arp.conf
   etc/sysctl.d/90-omarchy-file-watchers.conf
+  etc/sysctl.d/99-omarchy-desktop.conf
   etc/sysctl.d/99-omarchy-nmi-watchdog.conf
   etc/tmpfiles.d/omarchy-intel-hwp-boost.conf
   etc/tmpfiles.d/omarchy-power-profiles.conf
   etc/tmpfiles.d/omarchy-thp.conf
   etc/udev/rules.d/60-omarchy-io-scheduler.rules
+  etc/udev/rules.d/60-omarchy-nvme-tuning.rules
   etc/xdg/kitty/kitty.conf
   etc/xkb/rules/evdev
   etc/xkb/symbols/omarchy
