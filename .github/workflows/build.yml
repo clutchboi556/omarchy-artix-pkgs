@@ -48,8 +48,14 @@ jobs:
       - name: Fetch the published db
         run: |
           mkdir -p out/current
-          gh release download "$TAG" -D out/current \
-            -p 'omartix-testing.db.tar.gz' -p 'omartix-testing.files.tar.gz' || true
+          source ci/retry.sh
+          # No db yet (a new release) is fine; a db that is there but fails to
+          # download is not: building without it would republish everything.
+          assets=$(retry gh release view "$TAG" --json assets -q '.assets[].name')
+          if grep -qx 'omartix-testing.db.tar.gz' <<<"$assets"; then
+            retry gh release download "$TAG" --clobber -D out/current \
+              -p 'omartix-testing.db.tar.gz' -p 'omartix-testing.files.tar.gz'
+          fi
 
       # aarch64 only: Armtix's reachable mirror refuses GitHub's runners
       # (Cloudflare 403), so join the tailnet as an ephemeral tag:ci node and

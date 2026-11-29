@@ -23,6 +23,8 @@ set -euo pipefail
 ARCH=$(uname -m)
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=ci/retry.sh
+source "$HERE/ci/retry.sh"
 ROOT=${ROOT:-/armtix}
 OUT=${OUT:-$HERE/out}
 # ⚠ armtix.artixlinux.org is behind Cloudflare, which answers GitHub's runners
@@ -79,14 +81,24 @@ if [[ ! -x $ROOT/usr/bin/pacman && $ARCH == x86_64 ]]; then
   docker export "$cid" | tar -xp -C "$ROOT" --numeric-owner
   docker rm -f "$cid" >/dev/null
 elif [[ ! -x $ROOT/usr/bin/pacman ]]; then
+  # Each mirror gets a few tries (a reset mid-download is what usually goes
+  # wrong, and curl's own --retry skips those without --retry-all-errors);
+  # one that still fails, or serves a bad checksum, hands over to the next.
+  got=""
   for IMAGES in "${IMAGE_MIRRORS[@]}"; do
-    line=$(curl -fsSL "$IMAGES/sha256sums" | grep -E ' armtix-dinit-[0-9]+\.tar\.xz$' | sort -k2 | tail -1) && break
+    line=$(retry -n 3 curl -fsSL --max-time 60 "$IMAGES/sha256sums" | grep -E ' armtix-dinit-[0-9]+\.tar\.xz$' | sort -k2 | tail -1) || continue
+    [[ -n $line ]] || continue
+    img=${line##* }
+    echo "image: $IMAGES/$img"
+    if retry -n 3 curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 -o "/tmp/$img" "$IMAGES/$img" \
+      && (cd /tmp && sha256sum -c - <<<"$line"); then
+      got=1
+      break
+    fi
+    echo "image from $IMAGES failed; trying the next mirror" >&2
+    rm -f "/tmp/$img"
   done
-  [[ -n ${line:-} ]] || { echo "no Armtix image mirror answered" >&2; exit 1; }
-  img=${line##* }
-  echo "image: $IMAGES/$img"
-  curl -fsSL --retry 3 -o "/tmp/$img" "$IMAGES/$img"
-  (cd /tmp && sha256sum -c - <<<"$line")
+  [[ -n $got ]] || { echo "no Armtix image mirror delivered a verified image" >&2; exit 1; }
   mkdir -p "$ROOT"
   tar -xpf "/tmp/$img" -C "$ROOT" --numeric-owner
   # Tolerate an image wrapped in one top-level directory.
@@ -109,7 +121,7 @@ cp -L /run/systemd/resolve/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || cp
 [[ $ARCH == aarch64 ]] && printf 'Server = %s\n' "${PKG_MIRRORS[@]}" >"$ROOT/etc/pacman.d/mirrorlist"
 inroot pacman-key --init >/dev/null
 inroot pacman-key --populate >/dev/null 2>&1 || true
-inroot pacman -Syu --noconfirm --needed base-devel git sudo
+retry inroot pacman -Syu --noconfirm --needed base-devel git sudo
 inroot id -u builder >/dev/null 2>&1 || inroot useradd -m builder
 echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' >"$ROOT/etc/sudoers.d/builder"
 chmod 440 "$ROOT/etc/sudoers.d/builder"
@@ -163,7 +175,9 @@ fi
 echo "::group::recipes"
 rm -rf "$ROOT/home/builder/build" /tmp/omarchy-pkgs
 mkdir -p "$ROOT/home/builder/build"
-git clone -q --depth 1 --branch master "$OMARCHY_PKGS" /tmp/omarchy-pkgs
+# A clone that died halfway leaves a directory the next try can't clone into.
+fresh_clone() { rm -rf "${@: -1}"; git clone "$@"; }
+retry fresh_clone -q --depth 1 --branch master "$OMARCHY_PKGS" /tmp/omarchy-pkgs
 echo "omarchy-pkgs at $(git -C /tmp/omarchy-pkgs rev-parse --short HEAD)"
 wanted=()
 declare -A NOCHECK=() AHEAD=()
@@ -186,9 +200,9 @@ while read -r src name arches opts; do
     # Arch Linux ARM does. Only for recipes reviewed as portable (packages.txt).
     arch)
       if [[ -n $ref ]]; then
-        git clone -q "$ARCH_PKGS/$name.git" "$dst" && git -C "$dst" checkout -q "$ref"
+        retry fresh_clone -q "$ARCH_PKGS/$name.git" "$dst" && git -C "$dst" checkout -q "$ref"
       else
-        git clone -q --depth 1 "$ARCH_PKGS/$name.git" "$dst"
+        retry fresh_clone -q --depth 1 "$ARCH_PKGS/$name.git" "$dst"
       fi
       echo "$name: archlinux/packaging at $(git -C "$dst" rev-parse --short HEAD)"
       rm -rf "$dst/.git"
@@ -223,7 +237,7 @@ if ! grep -q '^\[localbuild\]' "$ROOT/etc/pacman.conf"; then
     "$ROOT/etc/pacman.conf" >"$ROOT/etc/pacman.conf.new"
   mv "$ROOT/etc/pacman.conf.new" "$ROOT/etc/pacman.conf"
 fi
-inroot pacman -Sy --noconfirm >/dev/null
+retry inroot pacman -Sy --noconfirm >/dev/null
 
 # ahead groups: a group is carried while ANY member's pkgver (pkgrels from two
 # distros don't compare) is newer than the distro's, and then every member is
@@ -278,7 +292,7 @@ for name in "${wanted[@]}"; do
     mapfile -t made < <(asbuilder "cd ~/build/$name && makepkg --packagelist")
     for f in "${made[@]}"; do [[ -f $ROOT$f ]] && cp "$ROOT$f" "$ROOT/localrepo/"; done
     inroot bash -c 'cd /localrepo && repo-add -q localbuild.db.tar.gz *.pkg.tar.*' >/dev/null
-    inroot pacman -Sy --noconfirm >/dev/null
+    retry inroot pacman -Sy --noconfirm >/dev/null
   else
     echo "::error::$name failed to build"
     echo "$name" >>"$OUT/failed"

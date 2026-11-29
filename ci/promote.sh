@@ -11,6 +11,8 @@
 # testing db lists is copied; anything else in the stable release is removed
 # afterwards, so a stable box never sees a db pointing at a missing file.
 set -euo pipefail
+# shellcheck source=ci/retry.sh
+source "$(dirname "$0")/retry.sh"
 ARCH=${ARCH:?set ARCH}
 FROM=omartix-testing
 TO=omartix
@@ -19,7 +21,7 @@ TO_TAG=$TO-$ARCH
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-gh release download "$FROM_TAG" -D "$work/in" -p "$FROM.db" -p "$FROM.db.sig" -p "$FROM.files" -p "$FROM.files.sig"
+retry gh release download "$FROM_TAG" --clobber -D "$work/in" -p "$FROM.db" -p "$FROM.db.sig" -p "$FROM.files" -p "$FROM.files.sig"
 [[ -s $work/in/$FROM.db.sig ]] || { echo "::error::$FROM_TAG has no signed database; refusing to promote" >&2; exit 1; }
 
 # EXPECT ("aarch64=<sha256>,x86_64=<sha256>") pins the testing snapshot the
@@ -38,7 +40,7 @@ mapfile -t files < <(sed -n '/^%FILENAME%$/{n;p}' "$work"/db/*/desc | sort -u)
 (( ${#files[@]} )) || { echo "::error::$FROM_TAG lists no packages" >&2; exit 1; }
 
 for f in "${files[@]}"; do
-  gh release download "$FROM_TAG" -D "$work/out" -p "$f" -p "$f.sig"
+  retry gh release download "$FROM_TAG" --clobber -D "$work/out" -p "$f" -p "$f.sig"
 done
 for k in db files; do
   for s in "" .sig; do
@@ -47,18 +49,20 @@ for k in db files; do
   done
 done
 
-gh release view "$TO_TAG" >/dev/null 2>&1 || gh release create "$TO_TAG" \
+retry -n 3 gh release view "$TO_TAG" >/dev/null 2>&1 || gh release create "$TO_TAG" \
   --title "omartix ($ARCH)" --latest=false \
   --notes "pacman repo [omartix] (stable) for $ARCH. Server = https://github.com/${GITHUB_REPOSITORY:-clutchboi556/omarchy-artix-pkgs}/releases/download/omartix-\$arch"
 
 # Packages first, the database last, then remove what the new db no longer lists.
 shopt -s nullglob
 pkgs=("$work"/out/*.pkg.tar.*)
-(( ${#pkgs[@]} )) && gh release upload "$TO_TAG" "${pkgs[@]}" --clobber
-gh release upload "$TO_TAG" "$work"/out/$TO.* --clobber
+(( ${#pkgs[@]} )) && retry gh release upload "$TO_TAG" "${pkgs[@]}" --clobber
+retry gh release upload "$TO_TAG" "$work"/out/$TO.* --clobber
 keep=$(cd "$work/out" && ls)
-gh release view "$TO_TAG" --json assets --jq '.assets[].name' | while read -r a; do
+# A stale asset left behind is harmless (the db no longer lists it), so a
+# delete that keeps failing only warns.
+retry gh release view "$TO_TAG" --json assets --jq '.assets[].name' | while read -r a; do
   grep -qxF -- "$a" <<<"$keep" && continue
-  gh release delete-asset "$TO_TAG" "$a" --yes && echo "removed $a"
+  retry -n 3 gh release delete-asset "$TO_TAG" "$a" --yes && echo "removed $a" || echo "::warning::could not remove $a"
 done
 echo "promoted ${#files[@]} package(s) from $FROM_TAG to $TO_TAG"
