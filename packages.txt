@@ -23,6 +23,13 @@
 #                  aarch64; omarchy just never publishes the aarch64 builds)
 #   local NAME     pkgbuilds/NAME in this repo, for the rare recipe omarchy's
 #                  cannot be built from here (see the recipe's header for why)
+#   mirror NAME    omarchy's own published build of NAME (pkgs.omarchy.org/edge),
+#                  verified against keys/omarchy.asc and re-signed with ours --
+#                  for apps the boxes would otherwise install by hand with
+#                  omarchy-artix-repo, so plain pacman -Syu updates them.
+#                  Not for anything linking Qt, ffmpeg, GTK or WebKit on
+#                  aarch64: omarchy's ARM builds link Arch Linux ARM's versions,
+#                  so those are built here against Armtix instead (`omarchy`).
 #   arch NAME      Arch Linux's official recipe (gitlab.archlinux.org/archlinux/
 #                  packaging), with this arch added to arch=() -- for packages
 #                  Armtix does not carry. Only recipes checked to be portable.
@@ -32,9 +39,9 @@
 # ORDER IS BUILD ORDER: a recipe whose dependencies are built here must come
 # after them (pinta after dotnet-core-bin).
 #
-# Only what the boxes cannot get elsewhere: on ARM, not in Armtix, not in
-# omarchy's aarch64 repo, not an arch-independent package from its x86_64 repo;
-# on x86_64, not in Artix and not in omarchy's repo.
+# Everything the boxes need that their distro does not carry: until 2026-11-29
+# omarchy's own apps were left to omarchy-artix-repo (`pacman -U`), and since
+# the boxes went packaged on 10-24 nothing updated them. Now they are here too.
 # Omarchy follows Arch's Hyprland the day it lands; Artix and Armtix can be
 # days behind, and new config keys then show as errors (0.57's misc.bell_sound,
 # 2026-10-31). hyprutils and aquamarine ride along so a Hyprland that needs
@@ -72,6 +79,71 @@ omarchy dotnet-core-bin
 omarchy pinta
 local   localsend
 local   wayland-pipewire-idle-inhibit aarch64,x86_64
+
+# omarchy's apps, x86_64: its own builds. The ones above build here on aarch64.
+mirror  asdcontrol x86_64
+mirror  tzupdate x86_64
+mirror  omasnap x86_64
+mirror  omacalc x86_64
+mirror  omacut x86_64
+mirror  omawrite x86_64
+mirror  cliamp x86_64
+mirror  herdr x86_64
+mirror  hyprland-preview-share-picker x86_64
+mirror  localsend x86_64
+# Link Qt/ffmpeg/GTK/WebKit/mpv/libalpm: mirrored on x86_64, built on aarch64.
+mirror  aether x86_64
+mirror  cards x86_64
+mirror  checkmate x86_64
+mirror  fantasi x86_64
+mirror  flowtunes x86_64
+mirror  folio x86_64
+mirror  gliff x86_64
+mirror  hype x86_64
+mirror  monologue x86_64
+mirror  omaview x86_64
+mirror  owe x86_64
+mirror  owe-lockfeed x86_64
+mirror  qtengine x86_64
+mirror  signed x86_64
+mirror  yay x86_64
+omarchy qtengine
+omarchy aether
+omarchy cards
+omarchy checkmate
+omarchy fantasi
+omarchy flowtunes
+omarchy folio
+omarchy gliff
+omarchy hype
+omarchy monologue
+omarchy omaview
+omarchy owe
+omarchy owe-lockfeed
+omarchy signed
+omarchy yay
+# Self-contained (static, bundled runtime) or arch=any: omarchy's builds on both.
+mirror  claude-desktop aarch64,x86_64
+mirror  disktree-bin aarch64,x86_64
+mirror  github-copilot-cli aarch64,x86_64
+mirror  grok-cli aarch64,x86_64
+mirror  mise-bin aarch64,x86_64
+mirror  oh-my-pi aarch64,x86_64
+mirror  pi-coding-agent aarch64,x86_64
+mirror  superwhisper-bin aarch64,x86_64
+mirror  ttfx aarch64,x86_64
+mirror  omarchy-keyring aarch64,x86_64
+mirror  omarchy-local-ai aarch64,x86_64
+mirror  omarchy-nvim aarch64,x86_64
+mirror  omarchy-themes-loops aarch64,x86_64
+mirror  playwright-cli aarch64,x86_64
+mirror  tobi-try aarch64,x86_64
+mirror  ttf-ia-writer aarch64,x86_64
+mirror  ufw-docker aarch64,x86_64
+mirror  yaru-icon-theme aarch64,x86_64
+# On the uConsole only (Electron / vendor binary).
+mirror  obsidian aarch64
+mirror  nordvpn-bin aarch64
 # In omarchy's package list, in Artix's x86_64 repos, missing from Armtix.
 arch    bluez-tools
 arch    kernel-modules-hook

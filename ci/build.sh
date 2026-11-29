@@ -52,6 +52,15 @@ fi
 REPO=${REPO:-omartix-testing}
 TAG=${TAG:-$REPO-$ARCH}
 OMARCHY_PKGS=https://github.com/omacom/omarchy-pkgs.git
+# `mirror` entries: omarchy's own published builds, the channel the boxes'
+# omarchy-artix-repo installed them from. Its database is unsigned; each
+# package's .sig is checked against keys/omarchy.asc (pinned below).
+OMARCHY_REPO=https://pkgs.omarchy.org/${OMARCHY_CHANNEL:-edge}/$ARCH
+OMARCHY_FPR=40DFB630FF42BCFFB047046CF0134EE680CAC571
+# Recipes not yet started after this many minutes are left for the next run
+# (their published copies stay), so a run with many new builds publishes what
+# it finished instead of hitting the job's 240-minute timeout with nothing.
+BUILD_BUDGET_MIN=${BUILD_BUDGET_MIN:-180}
 # Arch's official recipes (never the AUR), one git repo per package.
 ARCH_PKGS=https://gitlab.archlinux.org/archlinux/packaging/packages
 PUBLISHED=https://github.com/${GITHUB_REPOSITORY:-clutchboi556/omarchy-artix-pkgs}/releases/download/$TAG
@@ -180,7 +189,7 @@ fresh_clone() { rm -rf "${@: -1}"; git clone "$@"; }
 retry fresh_clone -q --depth 1 --branch master "$OMARCHY_PKGS" /tmp/omarchy-pkgs
 echo "omarchy-pkgs at $(git -C /tmp/omarchy-pkgs rev-parse --short HEAD)"
 wanted=()
-declare -A NOCHECK=() AHEAD=()
+declare -A NOCHECK=() AHEAD=() MIRROR=()
 while read -r src name arches opts; do
   [[ -z $src || $src == \#* ]] && continue
   # third column: the arches to build it for, comma-separated; default aarch64
@@ -194,6 +203,7 @@ while read -r src name arches opts; do
   ref=""; [[ ,${opts:-}, =~ ,ref=([0-9a-f]+), ]] && ref=${BASH_REMATCH[1]}
   dst=$ROOT/home/builder/build/$name
   case $src in
+    mirror)  MIRROR[$name]=1 ;;
     omarchy) cp -a "/tmp/omarchy-pkgs/pkgbuilds/$name" "$dst" ;;
     local)   cp -a "$HERE/pkgbuilds/$name" "$dst" ;;
     # Arch's own recipe, which declares only x86_64: add this arch, exactly as
@@ -218,6 +228,42 @@ while read -r src name arches opts; do
 done <"$HERE/packages.txt"
 inroot chown -R builder:builder /home/builder/build
 echo "::endgroup::"
+
+# omarchy's database, for the mirror entries: NAME -> its desc file.
+declare -A MIRRORDESC=() MIRRORFILE=()
+if (( ${#MIRROR[@]} )); then
+  echo "::group::omarchy repo ($OMARCHY_REPO)"
+  odb=$(mktemp -d)
+  retry curl -fsSL --max-time 120 -o "$odb/omarchy.db" "$OMARCHY_REPO/omarchy.db"
+  tar -xf "$odb/omarchy.db" -C "$odb"
+  for desc in "$odb"/*/desc; do
+    MIRRORDESC[$(sed -n '/^%NAME%$/{n;p}' "$desc")]=$desc
+  done
+  echo "${#MIRRORDESC[@]} packages"
+  # Only omarchy's key, pinned by fingerprint: a key file swapped in this
+  # repo must not quietly start vouching for something else.
+  VERIFY_KEYRING=$odb/omarchy.gpg
+  gpg --dearmor <"$HERE/keys/omarchy.asc" >"$VERIFY_KEYRING"
+  got=$(gpg --show-keys --with-colons "$HERE/keys/omarchy.asc" | awk -F: '/^fpr/{print $10; exit}')
+  [[ $got == "$OMARCHY_FPR" ]] || { echo "keys/omarchy.asc is $got, not omarchy's $OMARCHY_FPR" >&2; exit 1; }
+  mkdir -p "$ROOT/mirror"; rm -f "$ROOT/mirror"/*
+  echo "::endgroup::"
+fi
+dfield() { sed -n "/^%$2%\$/{n;p}" "$1"; }
+
+# Fetch one mirror entry into $ROOT/mirror: the file the db names, its sha256
+# from the db, and omarchy's signature over it.
+fetch_mirror() {
+  local name=$1 desc=$2 file sha out
+  file=$(dfield "$desc" FILENAME); sha=$(dfield "$desc" SHA256SUM)
+  retry curl -fsSL --max-time 900 -o "$ROOT/mirror/$file" "$OMARCHY_REPO/$file" || return 1
+  retry curl -fsSL --max-time 60 -o "$ROOT/mirror/$file.sig" "$OMARCHY_REPO/$file.sig" || return 1
+  echo "$sha  $ROOT/mirror/$file" | sha256sum -c --quiet - || { echo "$name: sha256 does not match omarchy's db" >&2; return 1; }
+  out=$(gpgv --keyring "$VERIFY_KEYRING" "$ROOT/mirror/$file.sig" "$ROOT/mirror/$file" 2>&1) \
+    || { echo "$out" >&2; echo "$name: not signed by omarchy's key" >&2; return 1; }
+  rm -f "$ROOT/mirror/$file.sig"
+  MIRRORFILE[$name]=/mirror/$file
+}
 
 # Dependencies that are themselves ours (pinta needs dotnet-core-bin's split
 # packages) must be installable by `makepkg -s`, which only resolves from sync
@@ -263,7 +309,35 @@ done
 built=()
 wanted_pkgs=()   # every package name the recipes produce (split packages too)
 declare -A RECIPEPKGS=()
+deferred=()
 for name in "${wanted[@]}"; do
+  if [[ -n ${MIRROR[$name]:-} ]]; then
+    desc=${MIRRORDESC[$name]:-}
+    if [[ -z $desc ]]; then
+      echo "::error::$name is not in omarchy's $ARCH repo"
+      echo "$name" >>"$OUT/failed"
+      # keep what is published: a package omarchy drops for a day must not
+      # vanish from the boxes' repo
+      [[ -n ${PUBVER[$name]:-} ]] && wanted_pkgs+=("$name")
+      continue
+    fi
+    ver=$(dfield "$desc" VERSION)
+    wanted_pkgs+=("$name")
+    RECIPEPKGS[$name]=$name
+    if [[ ${FORCE:-false} != true && ${PUBVER[$name]:-} == "$ver" ]]; then
+      echo "$name $ver: already published"
+      continue
+    fi
+    echo "::group::$name ${PUBVER[$name]:-(new)} -> $ver (omarchy's build)"
+    if fetch_mirror "$name" "$desc"; then
+      built+=("$name")
+    else
+      echo "::error::$name could not be mirrored"
+      echo "$name" >>"$OUT/failed"
+    fi
+    echo "::endgroup::"
+    continue
+  fi
   srcinfo=$(asbuilder "cd ~/build/$name && makepkg --printsrcinfo")
   field() { sed -n "s/^\t$1 = //p" <<<"$srcinfo" | head -1; }
   mapfile -t pkgs < <(sed -n 's/^pkgname = //p' <<<"$srcinfo")
@@ -284,6 +358,11 @@ for name in "${wanted[@]}"; do
   RECIPEPKGS[$name]="${pkgs[*]}"
   if [[ ${FORCE:-false} != true && ${PUBVER[${pkgs[0]}]:-} == "$ver" ]]; then
     echo "$name $ver: already published"
+    continue
+  fi
+  if (( SECONDS > BUILD_BUDGET_MIN * 60 )); then
+    echo "$name $ver: past the ${BUILD_BUDGET_MIN}-minute budget, left for the next run"
+    deferred+=("$name")
     continue
   fi
   echo "::group::$name ${PUBVER[${pkgs[0]}]:-(new)} -> $ver"
@@ -330,7 +409,11 @@ new=()
 for name in "${built[@]}"; do
   # Ask makepkg where it put them: Armtix's makepkg.conf does not use the
   # PKGEXT/PKGDEST an Arch-shaped glob assumes (it found nothing).
-  mapfile -t files < <(asbuilder "cd ~/build/$name && makepkg --packagelist")
+  if [[ -n ${MIRROR[$name]:-} ]]; then
+    files=("${MIRRORFILE[$name]}")
+  else
+    mapfile -t files < <(asbuilder "cd ~/build/$name && makepkg --packagelist")
+  fi
   for f in "${files[@]}"; do
     f=$ROOT$f
     [[ -f $f ]] || continue
@@ -376,5 +459,6 @@ fi
 rm -rf "$GNUPGHOME"
 
 echo "built: ${built[*]:-none}"
+(( ${#deferred[@]} )) && echo "::warning::left for the next run (time budget): ${deferred[*]}"
 echo "removed: ${gone[*]:-none}"
 echo "failed: $(tr '\n' ' ' <"$OUT/failed")"
