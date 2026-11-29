@@ -33,7 +33,7 @@ pkgdesc='Artix integration for Omarchy: dinit services, systemd and uwsm shims, 
 arch=('any')
 url='https://github.com/clutchboi556/omarchy-artix'
 license=('MIT')
-depends=('bash' 'dinit' 'elogind' 'sudo' 'fontconfig')
+depends=('bash' 'dinit' 'elogind' 'sudo' 'fontconfig' 'python' 'libutempter')
 # The shims own these names. Real uwsm and xdg-terminal-exec would replace
 # them with tools that need a systemd user manager.
 provides=('uwsm' 'xdg-terminal-exec')
