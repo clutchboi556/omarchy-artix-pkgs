@@ -189,7 +189,7 @@ fresh_clone() { rm -rf "${@: -1}"; git clone "$@"; }
 retry fresh_clone -q --depth 1 --branch master "$OMARCHY_PKGS" /tmp/omarchy-pkgs
 echo "omarchy-pkgs at $(git -C /tmp/omarchy-pkgs rev-parse --short HEAD)"
 wanted=()
-declare -A NOCHECK=() AHEAD=() MIRROR=()
+declare -A NOCHECK=() AHEAD=() MIRROR=() ELOGIND=()
 while read -r src name arches opts; do
   [[ -z $src || $src == \#* ]] && continue
   # third column: the arches to build it for, comma-separated; default aarch64
@@ -197,6 +197,8 @@ while read -r src name arches opts; do
   # fourth column: nocheck builds without the recipe's test step, and so
   # without its checkdepends
   [[ ,${opts:-}, == *,nocheck,* ]] && NOCHECK[$name]=1
+  # elogind: sd-bus/sd-login from libelogind instead of libsystemd (below)
+  [[ ,${opts:-}, == *,elogind,* ]] && ELOGIND[$name]=1
   # ahead=GROUP: carried only while the group is ahead of the distro (step 4)
   [[ ,${opts:-}, =~ ,ahead=([^,]+), ]] && AHEAD[$name]=${BASH_REMATCH[1]}
   # ref=COMMIT (arch only): that packaging commit instead of the latest
@@ -224,6 +226,18 @@ while read -r src name arches opts; do
       sed -i -E "s/(^|[ ('\"])systemd-libs([ )'\"]|\$)/\1libudev\2/g" "$dst/PKGBUILD" ;;
     *) echo "unknown source '$src' for $name" >&2; echo "$name" >>"$OUT/failed"; continue ;;
   esac
+  # elogind (omarchy and local recipes): libelogind carries sd-bus and
+  # sd-login under the same <systemd/...> headers, so only the names change.
+  # systemd-libs in the recipe becomes libelogind (on a box it would pull in
+  # artix-archlinux-support, as above), and a libsystemd.pc that only requires
+  # libelogind goes on this recipe's PKG_CONFIG_PATH -- never into the root,
+  # where another recipe's optional libsystemd probe would find it.
+  if [[ -n ${ELOGIND[$name]:-} ]]; then
+    sed -i -E "s/(^|[ ('\"])systemd-libs([ )'\"]|\$)/\1libelogind\2/g" "$dst/PKGBUILD"
+    mkdir -p "$dst/elogind-pc"
+    printf 'Name: libsystemd\nDescription: elogind standing in for libsystemd\nVersion: 257\nRequires: libelogind\n' \
+      >"$dst/elogind-pc/libsystemd.pc"
+  fi
   wanted+=("$name")
 done <"$HERE/packages.txt"
 inroot chown -R builder:builder /home/builder/build
@@ -366,7 +380,7 @@ for name in "${wanted[@]}"; do
     continue
   fi
   echo "::group::$name ${PUBVER[${pkgs[0]}]:-(new)} -> $ver"
-  if asbuilder "cd ~/build/$name && makepkg -s --noconfirm --cleanbuild --needed${NOCHECK[$name]:+ --nocheck}"; then
+  if asbuilder "cd ~/build/$name && ${ELOGIND[$name]:+PKG_CONFIG_PATH=/home/builder/build/$name/elogind-pc }makepkg -s --noconfirm --cleanbuild --needed${NOCHECK[$name]:+ --nocheck}"; then
     built+=("$name")
     mapfile -t made < <(asbuilder "cd ~/build/$name && makepkg --packagelist")
     for f in "${made[@]}"; do [[ -f $ROOT$f ]] && cp "$ROOT$f" "$ROOT/localrepo/"; done

@@ -8,6 +8,11 @@
 #                          OPTIONS: nocheck builds without the recipe's test
 #                          step, for one whose tests need a package no repo
 #                          here carries. Say why beside the entry.
+#                          elogind builds a recipe that links libsystemd only
+#                          for sd-bus/sd-login against elogind's libelogind,
+#                          which has both: systemd-libs in its depends becomes
+#                          libelogind, and pkg-config's libsystemd resolves to
+#                          libelogind (build root only). Say why.
 #                          ahead=GROUP carries a group of recipes only while
 #                          any member's version is newer than the distro's
 #                          own, and then carries every member, so they stay
@@ -118,7 +123,10 @@ omarchy gliff
 omarchy hype
 omarchy monologue
 omarchy omaview
-omarchy owe
+# elogind: owed's power.c watches logind/UPower over sd-bus and finds its
+# session with sd-login; meson wants libsystemd, which Armtix lacks (pkgs run
+# 46313882609, 2026-11-29). libelogind 257 has every call it makes.
+omarchy owe aarch64 elogind
 omarchy owe-lockfeed
 omarchy signed
 omarchy yay
