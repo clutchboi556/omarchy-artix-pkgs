@@ -204,7 +204,7 @@ _etc_ship=(
   etc/sudoers.d/omarchy-sudo-no-lecture
   etc/sudoers.d/omarchy-sudo-timeout
   etc/sudoers.d/omarchy-theme-browser
-  etc/sudoers.d/omarchy-theme-login
+  etc/sudoers.d/omarchy-theme-splash
   etc/sysctl.d/90-omarchy-arp.conf
   etc/sysctl.d/90-omarchy-file-watchers.conf
   etc/sysctl.d/99-omarchy-desktop.conf
