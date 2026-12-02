@@ -198,6 +198,7 @@ _etc_ship=(
   etc/pipewire/client.conf.d/50-omarchy-rtkit.conf
   etc/pipewire/jack.conf.d/50-omarchy-rtkit.conf
   etc/profile.d/omarchy.sh
+  etc/sudoers.d/omarchy-chromium-claude
   etc/sudoers.d/omarchy-dns
   etc/sudoers.d/omarchy-locale-generate
   etc/sudoers.d/omarchy-passwd-tries
