@@ -193,6 +193,7 @@ _etc_ship=(
   etc/modprobe.d/omarchy-usb-autosuspend.conf
   etc/NetworkManager/conf.d/omarchy-connectivity.conf
   etc/NetworkManager/conf.d/omarchy-wifi-powersave.conf
+  etc/NetworkManager/dispatcher.d/90-omarchy-wifi-powersave
   etc/pam.d/greetd-greeter
   etc/pam.d/omarchy-login
   etc/pipewire/client.conf.d/50-omarchy-rtkit.conf
@@ -233,6 +234,7 @@ _etc_ship=(
 #   sddm.conf.d/*         upstream dropped SDDM for greetd (d0190471d); the
 #                         boxes still run sddm with their own theme
 #   sudoers.d/omarchy-tzupdate  names timedatectl, which is systemd
+#   sudoers.d/omarchy-bluetooth grants systemctl start/stop bluetooth.service
 #   sysctl.d/99-omarchy-sysctl.conf  swappiness=150 and friends, tuned for zram
 #   systemd/**            does nothing under dinit, and its presence makes
 #                         patch 0038 think systemd-resolved exists
@@ -243,7 +245,12 @@ _etc_ship=(
 #                         R! of /usr/lib/modules/.old into an `e` rule left to
 #                         systemd-tmpfiles-clean.timer; dinit never runs a
 #                         --clean pass, so the old modules would pile up
-_etc_skip_re='^etc/(cups/|initcpio/|nsswitch\.conf$|security/faillock\.conf$|plymouth/|mkinitcpio\.conf\.d/|limine-entry-tool\.d/|intel_lpmd/|sddm\.conf\.d/|sudoers\.d/omarchy-tzupdate$|sysctl\.d/99-omarchy-sysctl\.conf$|systemd/|sysusers\.d/|tmpfiles\.d/(omarchy-nopasswd-sudo|omarchy-zswap|linux-modules-cleanup)\.conf$)'
+#   tmpfiles.d/omarchy-chromium.conf  x rules that only shield /tmp from
+#                         systemd-tmpfiles-clean, which never runs under dinit
+#   udev/rules.d/99-omarchy-wifi-powersave.rules  RUN+= goes through
+#                         systemd-run; the NM dispatcher half is shipped, so
+#                         power save is still set on every connect
+_etc_skip_re='^etc/(cups/|initcpio/|nsswitch\.conf$|security/faillock\.conf$|plymouth/|mkinitcpio\.conf\.d/|limine-entry-tool\.d/|intel_lpmd/|sddm\.conf\.d/|sudoers\.d/omarchy-(tzupdate|bluetooth)$|sysctl\.d/99-omarchy-sysctl\.conf$|systemd/|sysusers\.d/|tmpfiles\.d/(omarchy-nopasswd-sudo|omarchy-zswap|omarchy-chromium|linux-modules-cleanup)\.conf$|udev/rules\.d/99-omarchy-wifi-powersave\.rules$)'
 
 package_omarchy-settings() {
   pkgdesc='Omarchy for Artix: default configs, /etc/skel, fonts, icons, the boot-splash theme and the greetd login files'
@@ -294,6 +301,8 @@ package_omarchy-settings() {
   for f in "${_etc_ship[@]}"; do
     install -Dm644 "$f" "$pkgdir/$f"
   done
+  # NetworkManager ignores dispatcher scripts that are not executable
+  chmod 0755 "$pkgdir/etc/NetworkManager/dispatcher.d"/*
   chmod 0750 "$pkgdir/etc/sudoers.d"
   chmod 0440 "$pkgdir/etc/sudoers.d"/*
 
