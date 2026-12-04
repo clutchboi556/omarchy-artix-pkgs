@@ -166,6 +166,15 @@ arch    usage aarch64 nocheck
 # linux-arm64 prebuilds of libsignal, sqlcipher and ringrtc. Built and
 # launched on the uConsole 2026-11-25 (8.36.0, ~5 min).
 arch    signal-desktop
+# Tailscale: security fixes land in new releases, and the admin console flags
+# old clients. Armtix stayed on 1.102.5 (built 2026-10-09) while Arch moved
+# to 1.106.4; Artix x86_64 lags too (2026-12-04). ahead= keeps it only while
+# ours is newer, so boxes return to the distro's build once it catches up.
+# go.mod wants a newer Go than the distro's; Go's default GOTOOLCHAIN=auto
+# fetches that toolchain (sumdb-verified) the way it fetches the modules.
+# The dinit service stays tailscale-dinit's; the systemd units Arch's recipe
+# installs are inert here.
+arch    tailscale aarch64,x86_64 ahead=tailscale
 
 # Omarchy itself, packaged for Artix (see each recipe's header). In this order:
 # omarchy depends on omarchy-artix and omarchy-themes, and makepkg -s installs
