@@ -216,6 +216,7 @@ _etc_ship=(
   etc/tmpfiles.d/omarchy-thp.conf
   etc/udev/rules.d/60-omarchy-io-scheduler.rules
   etc/udev/rules.d/60-omarchy-nvme-tuning.rules
+  etc/udev/rules.d/71-omarchy-accel-uaccess.rules
   etc/xdg/kitty/kitty.conf
   etc/xkb/rules/evdev
   etc/xkb/symbols/omarchy
@@ -229,6 +230,8 @@ _etc_ship=(
 #   mkinitcpio.conf.d/*   Artix uses mkinitcpio, so these would apply: they add
 #                         plymouth and btrfs-overlayfs hooks these boxes lack
 #   limine-entry-tool.d/* x86 limine boot stack
+#   NetworkManager/dispatcher.d/90-omarchy-resync-time  only restarts
+#                         systemd-timesyncd, which dinit boxes don't run
 #   intel_lpmd/*          intel-lpmd is in no repo here, and the profile is only
 #                         read through a systemd/ drop-in on intel_lpmd.service
 #   sddm.conf.d/*         upstream dropped SDDM for greetd (d0190471d); the
@@ -250,7 +253,7 @@ _etc_ship=(
 #   udev/rules.d/99-omarchy-wifi-powersave.rules  RUN+= goes through
 #                         systemd-run; the NM dispatcher half is shipped, so
 #                         power save is still set on every connect
-_etc_skip_re='^etc/(cups/|initcpio/|nsswitch\.conf$|security/faillock\.conf$|plymouth/|mkinitcpio\.conf\.d/|limine-entry-tool\.d/|intel_lpmd/|sddm\.conf\.d/|sudoers\.d/omarchy-(tzupdate|bluetooth)$|sysctl\.d/99-omarchy-sysctl\.conf$|systemd/|sysusers\.d/|tmpfiles\.d/(omarchy-nopasswd-sudo|omarchy-zswap|omarchy-chromium|linux-modules-cleanup)\.conf$|udev/rules\.d/99-omarchy-wifi-powersave\.rules$)'
+_etc_skip_re='^etc/(cups/|initcpio/|nsswitch\.conf$|security/faillock\.conf$|plymouth/|mkinitcpio\.conf\.d/|limine-entry-tool\.d/|NetworkManager/dispatcher\.d/90-omarchy-resync-time$|intel_lpmd/|sddm\.conf\.d/|sudoers\.d/omarchy-(tzupdate|bluetooth)$|sysctl\.d/99-omarchy-sysctl\.conf$|systemd/|sysusers\.d/|tmpfiles\.d/(omarchy-nopasswd-sudo|omarchy-zswap|omarchy-chromium|linux-modules-cleanup)\.conf$|udev/rules\.d/99-omarchy-wifi-powersave\.rules$)'
 
 package_omarchy-settings() {
   pkgdesc='Omarchy for Artix: default configs, /etc/skel, fonts, icons, the boot-splash theme and the greetd login files'
