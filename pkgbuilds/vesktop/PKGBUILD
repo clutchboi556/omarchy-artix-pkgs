@@ -1,0 +1,80 @@
+# omarchy-artix-pkgs: Vesktop (Discord with Vencord) from upstream's own release
+# builds, for both arches.
+#
+# WHY IT IS HERE: Vesktop is in no Artix or Armtix repo and not in omarchy's;
+# Arch builds it from source against a system electron that neither Artix nor
+# Armtix carries. Upstream publishes x64 and arm64 tarballs with Electron
+# bundled, so package those, laid out like the AUR's vesktop-bin
+# (/opt/vesktop, a /usr/bin/vesktop wrapper that reads *-flags.conf) so a box
+# moving off the AUR keeps its settings and flags. replaces=vesktop-bin moves
+# such a box over on its next -Syu.
+#
+# resources/app-update.yml is removed so Vesktop's built-in updater stays off:
+# pacman updates it. Bumps are manual: pkgver and both tarball sha256sums
+# (check them against the digests on the GitHub release).
+
+pkgname=vesktop
+pkgver=1.7.2
+pkgrel=1
+pkgdesc="Discord desktop app with Vencord preinstalled and better Linux support"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Vencord/Vesktop"
+license=('GPL-3.0-only')
+depends=('alsa-lib' 'gtk3' 'nss')
+optdepends=('xdg-desktop-portal-hyprland: screen sharing on Hyprland'
+            'libnotify: desktop notifications')
+conflicts=('vesktop-bin')
+replaces=('vesktop-bin')
+options=('!strip' '!debug')
+source=("vesktop-$pkgver-icon.svg::https://raw.githubusercontent.com/Vencord/Vesktop/v$pkgver/build/icon.svg"
+        "vesktop-$pkgver-LICENSE::https://raw.githubusercontent.com/Vencord/Vesktop/v$pkgver/LICENSE")
+source_x86_64=("vesktop-$pkgver.tar.gz::$url/releases/download/v$pkgver/vesktop-$pkgver.tar.gz")
+source_aarch64=("vesktop-$pkgver-arm64.tar.gz::$url/releases/download/v$pkgver/vesktop-$pkgver-arm64.tar.gz")
+sha256sums=('7d0f9dbdb3c86f800577d7fb26a22defeb7025d10c405f634d3c2b939a75be7f'
+            'SKIP')
+sha256sums_x86_64=('488373d9593602d991226b751c70379672f4411ae0142c7e04bbad3bd9a7d50e')
+sha256sums_aarch64=('a6927995840369edb940b31a0a1ec1c5e3fff8628692627547a9b6bf0122b8eb')
+
+package() {
+  local srcdir_app="$srcdir/vesktop-$pkgver"
+  [[ $CARCH == aarch64 ]] && srcdir_app="$srcdir/vesktop-$pkgver-arm64"
+
+  install -dm755 "$pkgdir/opt"
+  cp -a "$srcdir_app" "$pkgdir/opt/vesktop"
+  rm -f "$pkgdir/opt/vesktop/resources/app-update.yml"
+
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/vesktop" <<'END'
+#!/bin/sh
+# Same flag files as the AUR's vesktop-bin, so a box switching keeps its flags.
+set -e
+XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
+flags=""
+for f in "$XDG_CONFIG_HOME/electron-flags.conf" \
+         "$XDG_CONFIG_HOME/vesktop-flags.conf" \
+         "$XDG_CONFIG_HOME/vesktop/vesktop-flags.conf"; do
+  [ -f "$f" ] || continue
+  flags="$flags $(grep -v '^[[:space:]]*#' "$f" | grep -v '^[[:space:]]*$' | tr '\n' ' ')"
+done
+# shellcheck disable=SC2086 # flags are words, as in electron-flags.conf
+exec /opt/vesktop/vesktop $flags "$@"
+END
+
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/vesktop.desktop" <<END
+[Desktop Entry]
+Name=Vesktop
+GenericName=Internet Messenger
+Comment=$pkgdesc
+Exec=/usr/bin/vesktop %U
+Icon=vesktop
+StartupWMClass=vesktop
+Terminal=false
+Type=Application
+Categories=Network;InstantMessaging;
+Keywords=discord;vencord;electron;chat;
+MimeType=x-scheme-handler/discord;
+END
+
+  install -Dm644 "$srcdir/vesktop-$pkgver-icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/vesktop.svg"
+  install -Dm644 "$srcdir/vesktop-$pkgver-LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  chmod -R u+rwX,go+rX,go-w "$pkgdir/"
+}

@@ -8,7 +8,9 @@ boxes need but cannot get anywhere else without the AUR:
   omawrite, tzupdate, asdcontrol, cliamp, herdr, hyprland-preview-share-picker,
   pinta (with the .NET runtime it needs) and localsend.
 - **both arches**, against Armtix and Artix: wayland-pipewire-idle-inhibit,
-  without which the session locks during video.
+  without which the session locks during video; and vesktop (Discord with
+  Vencord), repackaged from upstream's release builds, which replaces the
+  AUR's vesktop-bin.
 - **aarch64**, from Arch Linux's official recipes with `aarch64` added: the
   packages in omarchy's list that Artix carries on x86_64 but Armtix lacks --
   bluez-tools, kernel-modules-hook, nautilus-python, usage, signal-desktop.

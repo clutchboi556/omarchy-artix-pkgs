@@ -85,6 +85,7 @@ omarchy dotnet-core-bin
 omarchy pinta
 local   localsend
 local   wayland-pipewire-idle-inhibit aarch64,x86_64
+local   vesktop aarch64,x86_64
 
 # omarchy's apps, x86_64: its own builds. The ones above build here on aarch64.
 mirror  asdcontrol x86_64
