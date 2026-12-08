@@ -217,6 +217,7 @@ _etc_ship=(
   etc/udev/rules.d/60-omarchy-io-scheduler.rules
   etc/udev/rules.d/60-omarchy-nvme-tuning.rules
   etc/udev/rules.d/71-omarchy-accel-uaccess.rules
+  etc/udev/rules.d/71-omarchy-tpm-uaccess.rules
   etc/wireplumber/wireplumber.conf.d/50-cix-sky1-audio.conf
   etc/xdg/kitty/kitty.conf
   etc/xkb/rules/evdev
