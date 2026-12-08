@@ -7,6 +7,10 @@
 #   out/current/omarchy-artix.db.tar.gz   the published db, if there is one
 #   PKG_SIGNING_KEY                        armored secret key (optional locally)
 #   FORCE=true                             rebuild even when the version is published
+#   REBUILD="a b"                          rebuild just these recipes (packages.txt
+#                                          names, space or comma separated)
+#   OMARTIX_MIRROR                         the gated Artix/Armtix snapshot to build
+#                                          against (default mirror.omartix.org)
 # Outputs, in out/:
 #   publish/   new packages + .sig, and the rebuilt db/files archives
 #   stale      release assets that the new db no longer references
@@ -28,25 +32,31 @@ source "$HERE/ci/retry.sh"
 ROOT=${ROOT:-/armtix}
 OUT=${OUT:-$HERE/out}
 # ⚠ armtix.artixlinux.org is behind Cloudflare, which answers GitHub's runners
-#   with 403. armtixlinux.org serves the same images from plain nginx. Same for
-#   the package mirrors below.
+#   with 403. armtixlinux.org serves the same images from plain nginx.
+#   (Packages, on both arches, come from OMARTIX_MIRROR below.)
 IMAGE_MIRRORS=(https://armtixlinux.org/images https://armtix.artixlinux.org/images)
-PKG_MIRRORS=('https://repo.armtixlinux.org/$repo/os/$arch' 'https://armtix.artixlinux.org/repos/$repo/os/$arch')
 # ARMTIX_MIRROR: our own mirror (pve2 CT 117, omarchy-artix-mirror), reached
-#   over Tailscale when the workflow's tailnet step ran. It publishes only
-#   databases two Armtix mirrors agreed on, so its verified tier goes first;
-#   unreachable, the build falls back to Armtix as above. The image has no
-#   two-mirror record yet, so it comes from the unverified tier, checked
-#   against that mirror's sha256sums exactly as a direct download is.
+#   over Tailscale when the workflow's tailnet step ran; used for the root
+#   image only (unreachable: Armtix as above). The image has no two-mirror
+#   record yet, so it comes from the unverified tier, checked against that
+#   mirror's sha256sums exactly as a direct download is.
 if [[ $ARCH == aarch64 && -n ${ARMTIX_MIRROR:-} ]]; then
   if curl -fsS --max-time 20 -o /dev/null "$ARMTIX_MIRROR/status.json"; then
     echo "Armtix: using $ARMTIX_MIRROR first"
     IMAGE_MIRRORS=("$ARMTIX_MIRROR/unverified/images" "${IMAGE_MIRRORS[@]}")
-    PKG_MIRRORS=("$ARMTIX_MIRROR/verified/\$repo/os/\$arch" "${PKG_MIRRORS[@]}")
   else
     echo "Armtix: $ARMTIX_MIRROR did not answer; using Armtix's own mirrors"
   fi
 fi
+# OMARTIX_MIRROR: the gated snapshot the boxes install from (omartix-mirror,
+#   Cloudflare R2), and the ONLY package server in the build root, on both
+#   arches. Building against live Artix linked hyprland 0.57.2-3 to Artix's
+#   brand-new libhyprgraphics.so=7 while the snapshot was held on .so=6
+#   (2026-12-07): no box could install it. What we publish has to resolve
+#   against what the boxes see, so no fallback to live mirrors either; if R2
+#   is down the build fails, as the boxes' updates would. ARMTIX_MIRROR /
+#   IMAGE_MIRRORS above still supply the aarch64 root image.
+OMARTIX_MIRROR=${OMARTIX_MIRROR:-'https://mirror.omartix.org/artix/$repo/os/$arch'}
 # The repo CI publishes to. Every build lands in the TESTING channel; a box on
 # stable gets it only after ci/promote.sh copies that snapshot to omartix-<arch>.
 REPO=${REPO:-omartix-testing}
@@ -126,11 +136,13 @@ mountpoint -q "$ROOT/proc" || mount -t proc proc "$ROOT/proc"
 rm -f "$ROOT/etc/resolv.conf"
 cp -L /run/systemd/resolve/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
 
-# Armtix only: Artix's own mirrorlist, shipped in its image, works from runners.
-[[ $ARCH == aarch64 ]] && printf 'Server = %s\n' "${PKG_MIRRORS[@]}" >"$ROOT/etc/pacman.d/mirrorlist"
+printf 'Server = %s\n' "$OMARTIX_MIRROR" >"$ROOT/etc/pacman.d/mirrorlist"
+echo "distro repos: $OMARTIX_MIRROR"
 inroot pacman-key --init >/dev/null
 inroot pacman-key --populate >/dev/null 2>&1 || true
-retry inroot pacman -Syu --noconfirm --needed base-devel git sudo
+# -Syuu: the image can be newer than the snapshot; step its packages down to
+# it so nothing links against a library the boxes do not have yet.
+retry inroot pacman -Syuu --noconfirm --needed base-devel git sudo
 inroot id -u builder >/dev/null 2>&1 || inroot useradd -m builder
 echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' >"$ROOT/etc/sudoers.d/builder"
 chmod 440 "$ROOT/etc/sudoers.d/builder"
@@ -325,6 +337,8 @@ for name in "${!AHEAD[@]}"; do
 done
 
 # ── 4. build what is new ───────────────────────────────────────────────────
+forced() { local r=${REBUILD:-}; [[ ${FORCE:-false} == true || " ${r//,/ } " == *" $1 "* ]]; }
+[[ -n ${REBUILD:-} ]] && echo "rebuilding even if published: $REBUILD"
 built=()
 wanted_pkgs=()   # every package name the recipes produce (split packages too)
 declare -A RECIPEPKGS=()
@@ -343,7 +357,7 @@ for name in "${wanted[@]}"; do
     ver=$(dfield "$desc" VERSION)
     wanted_pkgs+=("$name")
     RECIPEPKGS[$name]=$name
-    if [[ ${FORCE:-false} != true && ${PUBVER[$name]:-} == "$ver" ]]; then
+    if ! forced "$name" && [[ ${PUBVER[$name]:-} == "$ver" ]]; then
       echo "$name $ver: already published"
       continue
     fi
@@ -375,7 +389,7 @@ for name in "${wanted[@]}"; do
   fi
   wanted_pkgs+=("${pkgs[@]}")
   RECIPEPKGS[$name]="${pkgs[*]}"
-  if [[ ${FORCE:-false} != true && ${PUBVER[${pkgs[0]}]:-} == "$ver" ]]; then
+  if ! forced "$name" && [[ ${PUBVER[${pkgs[0]}]:-} == "$ver" ]]; then
     echo "$name $ver: already published"
     continue
   fi

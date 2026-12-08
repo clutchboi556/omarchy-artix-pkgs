@@ -11,6 +11,10 @@ on:
         description: Rebuild everything, even versions already published
         type: boolean
         default: false
+      rebuild:
+        description: Rebuild just these recipes (space separated), even if published
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -76,9 +80,10 @@ jobs:
           PKG_SIGNING_KEY: ${{ secrets.PKG_SIGNING_KEY }}
           OMARCHY_ARTIX_TOKEN: ${{ secrets.OMARCHY_ARTIX_TOKEN }}
           FORCE: ${{ inputs.force || 'false' }}
+          REBUILD: ${{ inputs.rebuild || '' }}
         # tee'd for the failure report below; shell: bash adds pipefail
         shell: bash
-        run: sudo --preserve-env=PKG_SIGNING_KEY,OMARCHY_ARTIX_TOKEN,FORCE,TAG,ARMTIX_MIRROR ci/build.sh 2>&1 | tee build.log
+        run: sudo --preserve-env=PKG_SIGNING_KEY,OMARCHY_ARTIX_TOKEN,FORCE,REBUILD,TAG,ARMTIX_MIRROR ci/build.sh 2>&1 | tee build.log
 
       - name: Publish
         run: sudo chown -R "$USER" out && ci/publish.sh
