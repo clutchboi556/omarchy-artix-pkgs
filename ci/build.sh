@@ -423,9 +423,27 @@ for name in "${wanted[@]}"; do
   fi
   wanted_pkgs+=("${pkgs[@]}")
   RECIPEPKGS[$name]="${pkgs[*]}"
-  if ! forced "$name" && ! unresolved "${pkgs[@]}" && [[ ${PUBVER[${pkgs[0]}]:-} == "$ver" ]]; then
-    echo "$name $ver: already published"
+  # Our rebuilds of a published version carry pkgrel REL.0.N: pacman never
+  # replaces an installed build with another of the same version (the
+  # workstation kept its .so=6 hyprland 0.57.2-3 over the .so=7 rebuild,
+  # 2026-12-08), and REL.0.N sorts above REL but below Arch's next REL.1 or
+  # REL+1, so a real upstream release still wins.
+  pub=${PUBVER[${pkgs[0]}]:-} same="" n=0
+  if [[ $pub == "$ver" ]]; then same=1
+  elif [[ $pub =~ ^"$ver"\.0\.([0-9]+)$ ]]; then same=1 n=${BASH_REMATCH[1]}
+  fi
+  if [[ -n $same ]] && ! forced "$name" && ! unresolved "${pkgs[@]}"; then
+    echo "$name $pub: already published"
     continue
+  fi
+  if [[ -n $same ]]; then
+    rel=$(field pkgrel).0.$((n + 1))
+    asbuilder "sed -i -E 's/^pkgrel=.*/pkgrel=$rel/' ~/build/$name/PKGBUILD"
+    if ! grep -qx "pkgrel=$rel" "$ROOT/home/builder/build/$name/PKGBUILD"; then
+      echo "::error::$name: could not set pkgrel=$rel for the rebuild" >&2; echo "$name" >>"$OUT/failed"; continue
+    fi
+    ver=${ver%-*}-$rel
+    echo "$name: published $pub, rebuilding as $ver so boxes that have it upgrade"
   fi
   if (( SECONDS > BUILD_BUDGET_MIN * 60 )); then
     echo "$name $ver: past the ${BUILD_BUDGET_MIN}-minute budget, left for the next run"
