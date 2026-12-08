@@ -336,6 +336,38 @@ for name in "${!AHEAD[@]}"; do
   echo "ahead group ${AHEAD[$name]}: $name ${RECIPEVER[$name]}, distro ${DISTROVER[$name]:-(none)}"
 done
 
+# Published builds the distro moved out from under. A rebuild is keyed on the
+# version, so a published package whose library the snapshot has since moved
+# (hyprland 0.57.2-3 vs libhyprgraphics.so=6 -> 7 when mirror.omartix.org
+# advanced, 2026-12-08) would sit uninstallable on every box until its next
+# version bump. Resolve each published package from an EMPTY local db (only
+# the build root's sync dbs: the snapshot plus what we published), and rebuild
+# the recipe of any package with a dependency nothing provides. A package that
+# fails only because one of OURS fails (omasnap needs hyprland) is not
+# flagged: the culprit gets its own rebuild. pacman prints the "unable to
+# satisfy" lines on stdout, so capture both streams.
+declare -A UNRESOLVED=() OURS=()
+if inroot pacman -Sl "$REPO" >/dev/null 2>&1; then
+  inroot bash -c 'rm -rf /tmp/rcheck && mkdir -p /tmp/rcheck/local && ln -s /var/lib/pacman/sync /tmp/rcheck/sync'
+  mapfile -t ourpkgs < <(inroot pacman -Slq "$REPO")
+  for p in "${ourpkgs[@]}"; do OURS[$p]=1; done
+  for p in "${ourpkgs[@]}"; do
+    out=$(inroot pacman --dbpath /tmp/rcheck -Sp --print-format x "$REPO/$p" 2>&1) && continue
+    while IFS= read -r line; do
+      [[ $line =~ unable\ to\ satisfy\ dependency\ \'([^\']+)\'\ required\ by\ (.+)$ ]] || continue
+      dep=${BASH_REMATCH[1]} by=${BASH_REMATCH[2]}
+      [[ -n ${OURS[${dep%%[<>=]*}]:-} || -z ${OURS[$by]:-} ]] && continue
+      [[ " ${UNRESOLVED[$by]:-} " == *" $dep "* ]] || UNRESOLVED[$by]+="${UNRESOLVED[$by]:+ }$dep"
+    done <<<"$out"
+  done
+  for p in "${!UNRESOLVED[@]}"; do
+    echo "::warning::published $p no longer resolves against the distro (${UNRESOLVED[$p]}): rebuilding"
+  done
+  inroot rm -rf /tmp/rcheck
+fi
+# unresolvable NAMES...: true if any of these published packages is flagged
+unresolved() { local p; for p; do [[ -n ${UNRESOLVED[$p]:-} ]] && return 0; done; return 1; }
+
 # ── 4. build what is new ───────────────────────────────────────────────────
 forced() { local r=${REBUILD:-}; [[ ${FORCE:-false} == true || " ${r//,/ } " == *" $1 "* ]]; }
 [[ -n ${REBUILD:-} ]] && echo "rebuilding even if published: $REBUILD"
@@ -358,6 +390,8 @@ for name in "${wanted[@]}"; do
     wanted_pkgs+=("$name")
     RECIPEPKGS[$name]=$name
     if ! forced "$name" && [[ ${PUBVER[$name]:-} == "$ver" ]]; then
+      # omarchy's binary: ours to re-fetch, not to rebuild against the snapshot
+      unresolved "$name" && echo "::warning::$name (omarchy's build) does not resolve against the distro: ${UNRESOLVED[$name]}"
       echo "$name $ver: already published"
       continue
     fi
@@ -389,7 +423,7 @@ for name in "${wanted[@]}"; do
   fi
   wanted_pkgs+=("${pkgs[@]}")
   RECIPEPKGS[$name]="${pkgs[*]}"
-  if ! forced "$name" && [[ ${PUBVER[${pkgs[0]}]:-} == "$ver" ]]; then
+  if ! forced "$name" && ! unresolved "${pkgs[@]}" && [[ ${PUBVER[${pkgs[0]}]:-} == "$ver" ]]; then
     echo "$name $ver: already published"
     continue
   fi
