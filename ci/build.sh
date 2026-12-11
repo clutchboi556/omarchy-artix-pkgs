@@ -169,6 +169,14 @@ if [[ -n $artix_token ]]; then
   # Checked the way makepkg will read it: no global config, ours as the system one.
   if asbuilder 'GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=$MAKEPKG_GIT_CONFIG git ls-remote https://github.com/clutchboi556/omarchy-artix.git HEAD >/dev/null'; then
     echo "omarchy-artix token: can read clutchboi556/omarchy-artix"
+    # Its expiry, from GitHub's response header (never the token itself), as
+    # a notice: the omartix dashboard reads it and warns before it runs out.
+    # The token goes to curl on stdin, not on its command line.
+    artix_exp=$(printf 'Authorization: Bearer %s\n' "$artix_token" |
+      curl -fsS --max-time 30 -o /dev/null -D - -H @- https://api.github.com/rate_limit 2>/dev/null |
+      tr -d '\r' | sed -n 's/^github-authentication-token-expiration: //Ip' || true)
+    if [[ -n $artix_exp ]]; then echo "::notice::OMARCHY_ARTIX_TOKEN expires $artix_exp"
+    else echo "omarchy-artix token: GitHub reported no expiry"; fi
   else
     echo "::error::OMARCHY_ARTIX_TOKEN cannot read clutchboi556/omarchy-artix (expired, or missing Contents: Read-only on that repo?)"
   fi
