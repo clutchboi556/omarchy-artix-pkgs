@@ -43,6 +43,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # x86_64 only: ollama-cuda unpacks 2.4 GB of CUDA libraries and packs
+      # them again (about 9 GB of scratch at once). The hosted image keeps
+      # ~14 GB free; its Android, .NET, GHC and CodeQL toolchains, which no
+      # build here uses, hold another ~25 GB.
+      - name: Free disk space
+        if: matrix.arch == 'x86_64'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+
       - name: Ensure the release exists
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \

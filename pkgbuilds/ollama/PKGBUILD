@@ -1,0 +1,62 @@
+# omarchy-artix-pkgs: Ollama for x86_64, from upstream's own release build.
+#
+# WHY IT IS HERE: omarchy's Install > AI > Ollama installs `ollama`, or
+# `ollama-cuda` on a machine with nvidia-smi, and no Artix repo carries
+# either. Arch builds them from source against its cuda and rocm packages,
+# which Artix does not carry either, so Arch's recipe cannot be built here.
+# Upstream's linux-amd64 tarball has everything prebuilt: the CPU backends,
+# Vulkan, and CUDA 12 and 13 with their runtime libraries bundled. Split it
+# the way Arch splits its build, so a machine without an NVIDIA card does
+# not download 2.4 GB of CUDA. (aarch64 is a `mirror` entry: omarchy
+# publishes that build itself.)
+#
+# No ollama-rocm: omarchy picks it only when rocminfo exists, and ROCm is in
+# no Artix repo. No ollama.service: omarchy-artix ships a user dinit service
+# (dinit/user/ollama) that runs `ollama serve` with models in ~/.ollama.
+#
+# Bumps are manual: pkgver and the sha256 from the release's sha256sum.txt.
+
+pkgbase=ollama
+pkgname=(ollama ollama-vulkan ollama-cuda)
+pkgver=0.40.22
+pkgrel=1
+pkgdesc="Create, run and share large language models (LLMs)"
+arch=('x86_64')
+url="https://github.com/ollama/ollama"
+license=('MIT')
+options=('!strip' '!debug')
+source=("ollama-$pkgver-linux-amd64.tar.zst::$url/releases/download/v$pkgver/ollama-linux-amd64.tar.zst"
+        "ollama-$pkgver-LICENSE::https://raw.githubusercontent.com/ollama/ollama/v$pkgver/LICENSE")
+sha256sums=('6145ff43ff5238ad5ff4ddec271f45ab87e6f068dd6be8c288b95417e78c4bc2'
+            'SKIP')
+
+package_ollama() {
+  depends=('glibc' 'gcc-libs')
+  optdepends=('ollama-vulkan: GPU acceleration through Vulkan'
+              'ollama-cuda: GPU acceleration on NVIDIA cards')
+  install -Dm755 "$srcdir/bin/ollama" "$pkgdir/usr/bin/ollama"
+  install -d "$pkgdir/usr/lib/ollama"
+  local f
+  for f in "$srcdir"/lib/ollama/*; do
+    case ${f##*/} in cuda_v*|vulkan) continue ;; esac
+    cp -a "$f" "$pkgdir/usr/lib/ollama/"
+  done
+  install -Dm644 "$srcdir/ollama-$pkgver-LICENSE" "$pkgdir/usr/share/licenses/ollama/LICENSE"
+}
+
+package_ollama-vulkan() {
+  pkgdesc="$pkgdesc (Vulkan backend)"
+  depends=('ollama' 'vulkan-icd-loader')
+  install -d "$pkgdir/usr/lib/ollama"
+  cp -a "$srcdir/lib/ollama/vulkan" "$pkgdir/usr/lib/ollama/"
+  install -Dm644 "$srcdir/ollama-$pkgver-LICENSE" "$pkgdir/usr/share/licenses/ollama-vulkan/LICENSE"
+}
+
+package_ollama-cuda() {
+  pkgdesc="$pkgdesc (CUDA backend, runtime bundled)"
+  depends=('ollama')
+  optdepends=('nvidia-utils: the NVIDIA driver userspace')
+  install -d "$pkgdir/usr/lib/ollama"
+  cp -a "$srcdir"/lib/ollama/cuda_v* "$pkgdir/usr/lib/ollama/"
+  install -Dm644 "$srcdir/ollama-$pkgver-LICENSE" "$pkgdir/usr/share/licenses/ollama-cuda/LICENSE"
+}

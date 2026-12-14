@@ -1,0 +1,37 @@
+# omarchy-artix-pkgs: ssh-tpm-agent, Arch Linux's recipe minus its systemd
+# makedepend, for both arches.
+#
+# WHY IT IS HERE: omarchy makes it the SSH agent on computers with a TPM
+# (omarchy-security-ssh-agent, migration 1796630073), and no Artix or Armtix
+# repo carries it. Arch's recipe cannot be built as an `arch` entry: it lists
+# `systemd` in makedepends, which Artix cannot install. Nothing in the build
+# needs it (the Makefile writes the unit files itself; they are harmless
+# here, and omarchy-artix runs the agent from dinit/user instead).
+#
+# The upstream signature is not checked (no keyring in the build root); the
+# tarball is pinned by sha256, taken from Arch's recipe. Bumps are manual:
+# pkgver and sha256sum, from Arch's recipe.
+
+pkgname=ssh-tpm-agent
+pkgver=0.9.0
+pkgrel=3
+pkgdesc="ssh-agent for TPMs"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Foxboron/ssh-tpm-agent"
+license=('MIT')
+depends=('glibc')
+makedepends=('go' 'git' 'asciidoctor')
+source=("https://github.com/Foxboron/ssh-tpm-agent/releases/download/v${pkgver}/${pkgname}-v${pkgver}.tar.gz")
+sha256sums=('74682d750b3dfa97388d9334fd9f48b797c688642bec0f30d192bb5085c12577')
+
+build() {
+  cd "${pkgname}-v${pkgver}"
+  export GOFLAGS="-buildmode=pie -modcacherw -trimpath"
+  make
+}
+
+package() {
+  cd "${pkgname}-v${pkgver}"
+  make DESTDIR="$pkgdir" PREFIX="/usr" install
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

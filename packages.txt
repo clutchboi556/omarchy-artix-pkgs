@@ -182,6 +182,19 @@ arch    tailscale aarch64,x86_64 ahead=tailscale
 # depends from the local build repo. omarchy and omarchy-artix fetch the private
 # omarchy-artix repo, so they need the OMARCHY_ARTIX_TOKEN secret. Both arches:
 # x86_64 boxes (the workstation) run the same packaged omarchy.
+# Install > AI and the TPM SSH agent (2026-12-13): in no Artix or Armtix repo.
+# hex-bin and openclaw are omarchy's builds (a static binary and an npm
+# bundle). hermes-desktop is built here: its recipe depends on systemd-libs,
+# which a mirrored binary would carry onto the boxes. ollama: omarchy's
+# aarch64 build (not ollama-cuda, which needs a cuda package Armtix lacks);
+# x86_64 is a local split of upstream's release (see its recipe).
+mirror  hex-bin aarch64,x86_64
+mirror  openclaw aarch64,x86_64
+omarchy hermes-desktop aarch64,x86_64 elogind
+mirror  ollama aarch64
+mirror  ollama-vulkan aarch64
+local   ollama x86_64
+local   ssh-tpm-agent aarch64,x86_64
 local   omarchy-artix aarch64,x86_64
 local   omarchy-themes aarch64,x86_64
 omarchy omarchy-themes-intros aarch64,x86_64
