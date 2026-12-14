@@ -4,7 +4,7 @@
 # elogind instead of systemd. Built from the omarchy-artix repo.
 #
 # Replaces the system half of omarchy-artix's install.sh:
-#   shims (omarchy-svc, omarchy-timer, systemd-run, timedatectl, hostnamectl,
+#   shims (omarchy-svc, omarchy-timer, systemd-run, timedatectl, hostnamectl, coredumpctl,
 #     uwsm, uwsm-app, xdg-terminal-exec), helpers and omarchy-artix-* tools  -> /usr/bin
 #   the "Omarchy (Artix)" session entry                     -> /usr/share/wayland-sessions
 #   pam, profile.d, limits.d, the dinit shutdown hook       -> /etc
