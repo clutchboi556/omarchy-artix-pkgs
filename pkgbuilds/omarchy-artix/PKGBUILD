@@ -25,10 +25,10 @@
 # Local build: OMARCHY_ARTIX_SRC=<omarchy-artix working tree> (copied as-is)
 # ⚠ omarchy-artix is a PRIVATE repo; CI needs a token to fetch it.
 pkgname=omarchy-artix
-_commit=1b082fdc82e2a4ff2e1db7b97a4a069349dfc2bc
-_count=430
+_commit=c3d376ebe07efac25e0b2325b649b72d1186dcc6
+_count=434
 pkgver=0.r${_count}.g${_commit:0:7}
-pkgrel=2
+pkgrel=1
 pkgdesc='Artix integration for Omarchy: dinit services, systemd and uwsm shims, session entry'
 arch=('any')
 url='https://github.com/clutchboi556/omarchy-artix'
