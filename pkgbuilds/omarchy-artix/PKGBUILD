@@ -28,12 +28,13 @@ pkgname=omarchy-artix
 _commit=1b082fdc82e2a4ff2e1db7b97a4a069349dfc2bc
 _count=430
 pkgver=0.r${_count}.g${_commit:0:7}
-pkgrel=1
+pkgrel=2
 pkgdesc='Artix integration for Omarchy: dinit services, systemd and uwsm shims, session entry'
 arch=('any')
 url='https://github.com/clutchboi556/omarchy-artix'
 license=('MIT')
-depends=('bash' 'dinit' 'elogind' 'sudo' 'fontconfig' 'python' 'libutempter')
+# earlyoom: dinit/system/omarchy-earlyoom, the stand-in for systemd-oomd (2026-12-13)
+depends=('bash' 'dinit' 'elogind' 'sudo' 'fontconfig' 'python' 'libutempter' 'earlyoom')
 # The shims own these names. Real uwsm and xdg-terminal-exec would replace
 # them with tools that need a systemd user manager.
 provides=('uwsm' 'xdg-terminal-exec')
