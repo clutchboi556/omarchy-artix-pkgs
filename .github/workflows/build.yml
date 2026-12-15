@@ -41,7 +41,7 @@ jobs:
       # Builds publish to the testing channel; promote.yml copies to stable.
       TAG: omartix-testing-${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # x86_64 only: ollama-cuda unpacks 2.4 GB of CUDA libraries and packs
       # them again (about 9 GB of scratch at once). The hosted image keeps

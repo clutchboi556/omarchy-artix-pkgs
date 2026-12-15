@@ -35,7 +35,7 @@ jobs:
       ARCH: ${{ matrix.arch }}
       EXPECT: ${{ inputs.expect }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: inputs.arch == 'both' || inputs.arch == matrix.arch
       - name: Promote
         if: inputs.arch == 'both' || inputs.arch == matrix.arch
