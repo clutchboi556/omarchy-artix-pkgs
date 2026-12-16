@@ -34,7 +34,8 @@ arch=('any')
 url='https://github.com/clutchboi556/omarchy-artix'
 license=('MIT')
 # earlyoom: dinit/system/omarchy-earlyoom, the stand-in for systemd-oomd (2026-12-13)
-depends=('bash' 'dinit' 'elogind' 'sudo' 'fontconfig' 'python' 'libutempter' 'earlyoom')
+# zramen: dinit/system/omarchy-zram, swap on zram in place of zram-generator (2026-12-15)
+depends=('bash' 'dinit' 'elogind' 'sudo' 'fontconfig' 'python' 'libutempter' 'earlyoom' 'zramen')
 # The shims own these names. Real uwsm and xdg-terminal-exec would replace
 # them with tools that need a systemd user manager.
 provides=('uwsm' 'xdg-terminal-exec')
