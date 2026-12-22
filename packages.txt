@@ -167,6 +167,11 @@ arch    usage aarch64 nocheck
 # linux-arm64 prebuilds of libsignal, sqlcipher and ringrtc. Built and
 # launched on the uConsole 2026-11-25 (8.36.0, ~5 min).
 arch    signal-desktop
+# Moonlight: Artix has it on x86_64, Armtix doesn't. Replaces the uConsole's
+# AUR moonlight-qt-git (2026-12-21). It loads whichever ffmpeg is installed, so
+# hardware decode on RK3588 comes from ffmpeg-v4l2request, not from here. The
+# recipe depends on plain "ffmpeg": after an ffmpeg soname bump, REBUILD it.
+arch    moonlight-qt
 # Tailscale: security fixes land in new releases, and the admin console flags
 # old clients. Armtix stayed on 1.102.5 (built 2026-10-09) while Arch moved
 # to 1.106.4; Artix x86_64 lags too (2026-12-04). ahead= keeps it only while
