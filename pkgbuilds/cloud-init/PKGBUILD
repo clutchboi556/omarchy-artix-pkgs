@@ -1,0 +1,100 @@
+# omarchy-artix-pkgs: cloud-init, Arch Linux's recipe without systemd, for
+# both arches.
+#
+# WHY IT IS HERE: Omarchy Cloud (upstream #23428) is a headless profile for
+# cloud VMs, and its image is provisioned by cloud-init: the user, the SSH
+# keys, the hostname. No Artix or Armtix repo carries cloud-init. Arch's
+# recipe cannot be built as an `arch` entry: it depends on systemd, and its
+# build asks pkg-config for systemd's unit directory.
+#
+# WHAT IS DIFFERENT FROM ARCH'S RECIPE:
+#   - no systemd in depends, and no openbsd-netcat, which only the systemd
+#     units' socket shims use. dhcp-client is dhcpcd here (cloud-init's first
+#     choice for the DHCP it does itself before the network is configured).
+#   - built with init_system=none, a choice cloud-init-artix.patch adds: no
+#     systemd units, generator or OpenRC scripts are installed. The dinit
+#     services for the four boot stages are omarchy-artix's (dinit/system/
+#     cloud-init-local, cloud-init-network, cloud-config, cloud-final, run
+#     through omarchy-artix-cloud-init), enabled on a cloud image by
+#     omarchy's install/config/cloud.sh. The udev rule the init branches
+#     install is installed here by hand.
+#   - /etc/cloud/cloud.cfg is rendered for the `arch` variant. Left alone,
+#     the build reads ID=artix from os-release, knows no such variant and
+#     writes `distro: ubuntu`.
+#   - cloud-init-artix.patch, on cloud-init's Arch distro class, each change
+#     taken only where systemd is not running: services are managed with
+#     dinitctl (the class hardcodes systemctl), the locale is written to
+#     /etc/locale.conf (localectl), the transient hostname goes to the kernel
+#     (hostnamectl).
+#   - no check(): the test suite needs python-httpretty, python-pyfakefs,
+#     python-responses and python-passlib, which Armtix does not all carry.
+#
+# NOT PORTED: cloud-init-hotplugd (.socket/.service), which re-runs the
+# network configuration when a NIC is hot-plugged, through a systemd socket.
+# `cloud-init devel hotplug-hook` is there; nothing listens for it.
+#
+# The tarball is pinned by sha512, taken from Arch's recipe. Bumps are
+# manual: pkgver and the checksum from Arch's recipe, then check that the
+# patch still applies (prepare() fails loudly if it does not).
+
+pkgname=cloud-init
+pkgver=26.2.1
+pkgrel=1
+pkgdesc="Cloud instance initialization (without systemd; dinit services are omarchy-artix's)"
+arch=(any)
+url="https://cloud-init.io"
+_url="https://github.com/canonical/cloud-init"
+license=('GPL-3.0-only OR Apache-2.0')
+depends=(
+  bash
+  dhcp-client
+  python
+  python-configobj
+  python-jinja
+  python-jsonpatch
+  python-jsonschema
+  python-netifaces
+  python-oauthlib
+  python-pyserial
+  python-pyyaml
+  python-referencing
+  python-requests
+  python-typing_extensions
+  sudo
+)
+makedepends=(
+  bash-completion
+  meson
+)
+optdepends=(
+  'cloud-guest-utils: for growpart'
+  'networkmanager: for configuring the network (cloud-init renders NetworkManager keyfiles)'
+  'omarchy-artix: the dinit services that run the boot stages'
+  'python-passlib: for Azure and BSD support'
+  'python-urllib3: for LXD and Scaleway data sources'
+)
+backup=(
+  etc/cloud/cloud.cfg
+  etc/cloud/cloud.cfg.d/05_logging.cfg
+)
+source=(
+  $pkgname-$pkgver.tar.gz::$_url/archive/refs/tags/$pkgver.tar.gz
+  cloud-init-artix.patch
+)
+sha512sums=('8524f416d1a5fe7316c5928d8e13847e3b8784bb2dec34a0a1548df01490d678a5d5c83f6c0367383a1686ed1952ed4b4301d2c11cba9eb7c83032c8b59e392e'
+            'ef0cf377b04f57609631763cf7b77cc4f3980e950c40f2b7449b852792713d61e2059e23e7250b3e447b3bf67d8fd301a5e318cf2ff67f27de01eefdf0ad3ac7')
+
+prepare() {
+  cd $pkgname-$pkgver
+  patch -Np1 -i ../cloud-init-artix.patch
+}
+
+build() {
+  arch-meson $pkgname-$pkgver build -Dinit_system=none
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  install -Dm644 $pkgname-$pkgver/udev/66-azure-ephemeral.rules -t "$pkgdir/usr/lib/udev/rules.d"
+}

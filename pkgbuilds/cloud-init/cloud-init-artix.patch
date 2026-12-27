@@ -1,0 +1,87 @@
+diff -ruN a/cloudinit/distros/arch.py b/cloudinit/distros/arch.py
+--- a/cloudinit/distros/arch.py	2026-12-27 08:08:55.792722759 -0600
++++ b/cloudinit/distros/arch.py	2026-12-27 08:09:05.624337748 -0600
+@@ -50,6 +50,10 @@
+         ]
+         util.write_file(self.locale_gen_fn, "\n".join(lines))
+         subp.subp(["locale-gen"], capture=False)
++        if not self.uses_systemd():
++            # Artix: no localectl. /etc/locale.conf is what it would write.
++            util.write_file("/etc/locale.conf", "LANG=%s\n" % locale)
++            return
+         # In the future systemd can handle locale-gen stuff:
+         # https://github.com/systemd/systemd/pull/9864
+         subp.subp(["localectl", "set-locale", locale], capture=False)
+@@ -106,6 +110,19 @@
+         LOG.debug(
+             "Non-persistently setting the system hostname to %s", hostname
+         )
++        if not self.uses_systemd():
++            # Artix: no hostnamectl. The kernel's hostname is the transient one.
++            try:
++                with open("/proc/sys/kernel/hostname", "w") as stream:
++                    stream.write(hostname)
++            except OSError:
++                util.logexc(
++                    LOG,
++                    "Failed to non-persistently adjust the system hostname "
++                    "to %s",
++                    hostname,
++                )
++            return
+         try:
+             subp.subp(["hostnamectl", "--transient", "set-hostname", hostname])
+         except subp.ProcessExecutionError:
+@@ -115,6 +132,32 @@
+                 hostname,
+             )
+ 
++    @classmethod
++    def manage_service(
++        cls, action: str, service: str, *extra_args: str, rcs=None
++    ):
++        """Artix: services belong to dinit where systemd is not running."""
++        if cls.uses_systemd() or not subp.which("dinitctl"):
++            return super().manage_service(
++                action, service, *extra_args, rcs=rcs
++            )
++        # dinit has no reload; a restart of a stopped service is an error,
++        # which is what try-reload wants to avoid, so that one may fail.
++        cmds = {
++            "stop": ["stop", service],
++            "start": ["start", service],
++            "enable": ["enable", service],
++            "disable": ["disable", service],
++            "restart": ["restart", service],
++            "reload": ["restart", service],
++            "try-reload": ["restart", service],
++            "status": ["status", service],
++        }
++        cmd = ["dinitctl"] + cmds[action] + list(extra_args)
++        if action == "try-reload" and rcs is None:
++            rcs = [0, 1]
++        return subp.subp(cmd, capture=True, rcs=rcs)
++
+     def set_timezone(self, tz):
+         distros.set_etc_timezone(tz=tz, tz_file=self._find_tz_file(tz))
+ 
+diff -ruN a/meson.build b/meson.build
+--- a/meson.build	2026-12-27 08:08:55.852355178 -0600
++++ b/meson.build	2026-12-27 08:09:05.624489701 -0600
+@@ -249,6 +249,7 @@
+   output: 'cloud.cfg',
+   command: [
+     render_tmpl,
++    '--variant', 'arch',
+     '--is-yaml', '@INPUT@',
+     meson.current_build_dir() / '@OUTPUT@',
+   ],
+diff -ruN a/meson_options.txt b/meson_options.txt
+--- a/meson_options.txt	2026-12-27 08:08:55.859019367 -0600
++++ b/meson_options.txt	2026-12-27 08:09:05.624410662 -0600
+@@ -1,4 +1,4 @@
+-option('init_system', type: 'combo', value: 'systemd', choices: ['systemd', 'sysvinit_openrc', 'sysvinit_freebsd', 'sysvinit_openbsd'], description: 'Set target init system.')
++option('init_system', type: 'combo', value: 'systemd', choices: ['systemd', 'sysvinit_openrc', 'sysvinit_freebsd', 'sysvinit_openbsd', 'none'], description: 'Set target init system.')
+ option('distro_templates', type: 'array', value: [], description: 'Distro template files to install. WARNING: Templates may change in the future. If using this option, be sure to check new releases for template file changes.')
+ option('disable_sshd_keygen', type: 'boolean', value: false, description: 'Provide systemd service to disable sshd-keygen if present to avoid races with cloud-init.')
+ option('bash_completion', type: 'boolean', value: true, description: 'Bash completion for cloud-init.')

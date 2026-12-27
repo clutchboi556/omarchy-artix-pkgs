@@ -200,6 +200,12 @@ mirror  ollama aarch64
 mirror  ollama-vulkan aarch64
 local   ollama x86_64
 local   ssh-tpm-agent aarch64,x86_64
+# Omarchy Cloud (upstream #23428), the headless cloud-VM profile: its image is
+# provisioned by cloud-init, which no Artix or Armtix repo carries and whose
+# Arch recipe depends on systemd. Built without it; the dinit services for its
+# boot stages are omarchy-artix's (see the recipe's header). Booted in a VM by
+# omarchy-artix's test/cloud-boot-test.sh, aarch64, 2026-12-27.
+local   cloud-init aarch64,x86_64
 local   omarchy-artix aarch64,x86_64
 local   omarchy-themes aarch64,x86_64
 omarchy omarchy-themes-intros aarch64,x86_64
