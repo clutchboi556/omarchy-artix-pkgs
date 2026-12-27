@@ -38,6 +38,14 @@
 #   OMARCHY_ARTIX_SRC=<omarchy-artix working tree> copied as-is, uncommitted
 #                                                  changes included
 #
+# COMPILED CORES. Upstream #24936 moved the theme engine to Go: cmd/omarchy-theme
+# builds omarchy-theme-core, and bin/omarchy-theme-set and its helpers only exec
+# it. build() compiles every cmd/*/go.mod from the PATCHED tree, as upstream's
+# omarchy-dev-link does, so the Artix patches to the Go source (0059, 0065) are
+# in the binary and no box needs Go. The cores are static (CGO_ENABLED=0) and
+# use only Go's standard library, so the build needs no network. A pin from
+# before the move has no cmd/ and builds nothing.
+#
 # ⚠ omarchy-artix is a PRIVATE repo, so CI needs a token to fetch it. Until
 #   that exists, CI cannot build this recipe.
 pkgbase=omarchy
@@ -53,7 +61,10 @@ pkgdesc='Omarchy for Artix: upstream at the omarchy-artix PIN plus the Artix pat
 arch=('x86_64' 'aarch64')
 url='https://github.com/clutchboi556/omarchy-artix'
 license=('MIT')
-makedepends=('git' 'imagemagick')
+makedepends=('git' 'imagemagick' 'go')
+# The cores are static Go binaries: nothing to strip into a debug package, and
+# no LTO or hardening flags of makepkg's apply.
+options=('!debug' '!lto')
 
 if [[ -n ${OMARCHY_SRC:-} || -n ${OMARCHY_ARTIX_SRC:-} ]]; then
   source=()
@@ -101,6 +112,21 @@ prepare() {
       git apply --index --3way "$p" || { echo "patch failed: ${p##*/}" >&2; return 1; }
       echo "applied with a 3-way merge: ${p##*/}"
     fi
+  done
+}
+
+build() {
+  cd "$srcdir/omarchy"
+  local mod dir name
+  # GOTOOLCHAIN=local: fail on a Go older than go.mod asks for, never download one.
+  export CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS='-trimpath -buildvcs=false -mod=readonly'
+  export GOCACHE="$srcdir/go-cache" GOPATH="$srcdir/go"
+  rm -rf "$srcdir/cores" && mkdir -p "$srcdir/cores"
+  for mod in cmd/*/go.mod; do
+    [[ -e $mod ]] || continue
+    dir=${mod%/go.mod}
+    name=${dir##*/}
+    (cd "$dir" && go build -o "$srcdir/cores/${name}-core" .)
   done
 }
 
@@ -157,6 +183,21 @@ package_omarchy() {
     install -Dm755 "$bin" "$pkgdir/usr/bin/$base"
     ln -s "/usr/bin/$base" "$pkgdir/usr/share/omarchy/bin/$base"
   done
+
+  # The compiled cores from build(), next to the wrappers that exec them.
+  # /usr/bin only: omarchy-theme-set-splash-colors runs as root with PATH
+  # pinned to the system directories, and finds the core there.
+  local core
+  for core in "$srcdir"/cores/*-core; do
+    [[ -f $core ]] || continue
+    install -Dm755 "$core" "$pkgdir/usr/bin/${core##*/}"
+  done
+  # A tree with Go sources and no core would ship theme commands that exec
+  # nothing.
+  if compgen -G 'cmd/*/go.mod' >/dev/null && ! compgen -G "$pkgdir/usr/bin/*-core" >/dev/null; then
+    echo "cmd/ has Go sources but build() produced no core" >&2
+    return 1
+  fi
 
   # Hooks: the Hyprland reload pause/resume pair only. 00-omarchy-update-guard
   # aborts any pacman -Syu not run through upstream's omarchy-update, and plain
