@@ -11,6 +11,9 @@ boxes need but cannot get anywhere else without the AUR:
   without which the session locks during video; and vesktop (Discord with
   Vencord), repackaged from upstream's release builds, which replaces the
   AUR's vesktop-bin.
+- **both arches**: omamox, the hypervisor behind Omarchy's VM panel, built
+  without its systemd units and with its daemon started through dinit (plus
+  libghostty-vt on aarch64, which Armtix lacks).
 - **aarch64**, from Arch Linux's official recipes with `aarch64` added: the
   packages in omarchy's list that Artix carries on x86_64 but Armtix lacks --
   bluez-tools, kernel-modules-hook, nautilus-python, usage, signal-desktop,

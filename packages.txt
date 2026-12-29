@@ -206,6 +206,16 @@ local   ssh-tpm-agent aarch64,x86_64
 # boot stages are omarchy-artix's (see the recipe's header). Booted in a VM by
 # omarchy-artix's test/cloud-boot-test.sh, aarch64, 2026-12-27.
 local   cloud-init aarch64,x86_64
+# Omamox, behind omarchy's VM panel, `omarchy vm` and Virtual Omarchy
+# (upstream #25333 starts its daemon from the panel): in no Artix or Armtix
+# repo. Built here without its systemd units and with its daemon start going
+# through dinit; the services are omarchy-artix's (see the recipe's header).
+# libghostty-vt, which its app links: Artix's world has it on x86_64, Armtix
+# does not, so omarchy's recipe (aarch64 only, upstream's pinned Zig, fetched
+# by checksum) is built first. Built on aarch64 and run under the dinit
+# services 2026-12-29; not built on x86_64, and no VM was started.
+omarchy libghostty-vt
+local   omamox aarch64,x86_64
 local   omarchy-artix aarch64,x86_64
 local   omarchy-themes aarch64,x86_64
 omarchy omarchy-themes-intros aarch64,x86_64

@@ -1,0 +1,128 @@
+# omarchy-artix-pkgs: Omamox (the QEMU hypervisor behind Omarchy's VM panel,
+# `omarchy vm` and the Virtual Omarchy app), omarchy's recipe with the systemd
+# units left out and the daemon started through dinit, for both arches.
+#
+# WHY IT IS HERE: omarchy's VM panel starts omamox.service the first time it
+# is opened with Omamox installed (upstream #25333), and no Artix or Armtix
+# repo carries omamox. It cannot be a `mirror` entry (it links Qt and ffmpeg)
+# or an `omarchy` one: omarchy's recipe installs omamox.service and
+# omamox-shutdown.service, and the binary itself starts the daemon with
+# systemctl. Based on omacom/omarchy-pkgs pkgbuilds/omamox (0.1.5-1).
+#
+# DIFFERENCES FROM OMARCHY'S RECIPE
+#   No systemd units. The omarchy-artix package ships the dinit counterparts
+#   as user services: `omamox` (the one to enable; its stop runs `omamox
+#   shutdown`, what omamox-shutdown.service does at logout) depending on
+#   `omamox-daemon`, with the helper omarchy-omamox. By hand:
+#       omarchy-svc --user enable --now omamox
+#   omarchy-artix is an optdepend, not a depend: without it `omamox daemon`
+#   still runs in the foreground, and the CLI says how to start it.
+#
+#   omamox-dinit.patch, every part of it reached only where systemctl is
+#   missing (and never from `go test`, so a build does not enable anything):
+#   - the CLI's and the app's auto-start of a stopped daemon, and `omamox
+#     daemon install`, run `omarchy-svc --user enable --now omamox` instead
+#     of systemctl. `daemon install` still writes ~/.config/omamox/daemon.env
+#     when asked for a listen address or data directory (omarchy-omamox reads
+#     it), writes no unit files, and restarts a running daemon with
+#     `dinitctl --user signal TERM omamox-daemon`, which keeps the VMs.
+#   - `omamox daemon install --system` refuses before writing anything.
+#
+# ⚠ NOT AVAILABLE WITHOUT SYSTEMD: --isolate-network (and the isolate_network
+#   host default). It starts each VM with systemd-run as a transient system
+#   service with cgroup BPF IPAddressDeny, under a root system daemon; dinit
+#   has no counterpart. The patch makes the VM's start fail with a message
+#   that says so, and `omamox daemon doctor` list "Network isolation (systemd
+#   BPF)" as failed for that reason. Both test /run/systemd/system rather
+#   than look for systemd-run: omarchy-artix ships a systemd-run shim for
+#   omarchy's own callers, which omamox would otherwise find and call.
+#   The VM is still created; only its start is refused.
+#
+# libghostty-vt: Artix's world has it on x86_64; Armtix does not, so
+# packages.txt builds omarchy's recipe for it on aarch64, before this one.
+#
+# Bumps are manual: pkgver and sha256sum from omarchy's recipe, then check
+# that omamox-dinit.patch still applies and that upstream added no new call
+# to systemctl (grep -rn systemctl internal/cli app/src).
+
+pkgname=omamox
+pkgver=0.1.5
+pkgrel=1
+pkgdesc='Focused QEMU hypervisor, CLI, MCP server, and native Qt6 app for Omarchy Tiny and Full Omarchy'
+arch=('x86_64' 'aarch64')
+url='https://github.com/omacom/omamox'
+license=('MIT')
+install='omamox.install'
+options=('!debug')
+depends=(
+  'ffmpeg'
+  'libghostty-vt'
+  'openssh'
+  'qemu-base'
+  'qemu-hw-display-virtio-gpu'
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-wayland'
+)
+depends_x86_64=(
+  'edk2-ovmf'
+  'qemu-hw-display-virtio-vga'
+)
+depends_aarch64=(
+  'edk2-aarch64'
+  'qemu-hw-display-virtio-gpu-pci'
+)
+makedepends=(
+  'cmake'
+  'gcc'
+  'go'
+  'make'
+  'pkgconf'
+)
+optdepends=(
+  'omarchy-artix: the omamox user dinit services (daemon at login, VM shutdown at logout)'
+  'gliff: native Hyprland remote desktop over SSH'
+  'qemu-desktop: 3D GPU acceleration (--gpu / virtio-gpu-gl-pci + egl-headless)'
+  'swtpm: TPM 2.0 emulation for Windows 11 VMs'
+  'tailscale: automatic Tailnet enrollment, OAuth minting, and Tailscale Serve UI'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
+        'omamox-dinit.patch')
+sha256sums=('57e881a69b86542f36c4a472c9f59d0f76feefcea9b70b03804bdf1fbd81a4e9'
+            '9aba5ef9c766a8188e063e5c70cb3f60486e275b3ef65d909196eb09f868ed99')
+
+prepare() {
+  cd "$srcdir/$pkgname-$pkgver"
+  patch -Np1 -i "$srcdir/omamox-dinit.patch"
+}
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  export CGO_ENABLED=0
+  go build \
+    -trimpath \
+    -ldflags="-s -w -X omamox/internal/cli.Version=$pkgver" \
+    -o bin/omamox \
+    ./cmd/omamox
+
+  cmake -S app -B app/build -DCMAKE_BUILD_TYPE=Release
+  cmake --build app/build -j"$(nproc)"
+}
+
+check() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  go test -p 4 -count=1 ./...
+  ctest --test-dir app/build --output-on-failure --no-tests=error
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  install -Dm755 bin/omamox "$pkgdir/usr/bin/omamox"
+  install -Dm755 app/build/omamox-app "$pkgdir/usr/bin/omamox-app"
+  install -Dm644 packaging/arch/virtual-omarchy.desktop "$pkgdir/usr/share/applications/virtual-omarchy.desktop"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

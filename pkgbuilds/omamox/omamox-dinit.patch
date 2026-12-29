@@ -1,0 +1,202 @@
+diff --git a/app/src/omamox_controller.cpp b/app/src/omamox_controller.cpp
+index 9847022..0db2805 100644
+--- a/app/src/omamox_controller.cpp
++++ b/app/src/omamox_controller.cpp
+@@ -401,6 +401,14 @@ void OmamoxController::tryAutoStartLocalDaemon(quint64 gen) {
+     connect(proc, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError) {
+         finish(false);
+     });
++    // Artix: no systemctl. The daemon is omarchy-artix's user dinit service,
++    // enabled through omarchy-svc. A command set by a caller is left alone.
++    if (m_daemonStartProgram == QLatin1String("systemctl")
++        && QStandardPaths::findExecutable(QStringLiteral("systemctl")).isEmpty()) {
++        proc->start(QStringLiteral("omarchy-svc"),
++                    {QStringLiteral("--user"), QStringLiteral("enable"), QStringLiteral("--now"), QStringLiteral("omamox")});
++        return;
++    }
+     proc->start(m_daemonStartProgram, m_daemonStartArgs);
+ }
+ 
+diff --git a/internal/cli/cli.go b/internal/cli/cli.go
+index aab5451..896e989 100644
+--- a/internal/cli/cli.go
++++ b/internal/cli/cli.go
+@@ -21,6 +21,7 @@ import (
+ 	"strings"
+ 	"sync"
+ 	"syscall"
++	"testing"
+ 	"text/tabwriter"
+ 	"time"
+ 
+@@ -496,9 +497,101 @@ func ensureLocalDaemonRunning(cfg config.Config) error {
+ 		}
+ 		return fmt.Errorf("started omamox.service, but daemon socket %s did not appear\nHint: run 'omamox daemon' or check 'systemctl --user status omamox.service'", cfg.SocketPath)
+ 	}
++	// Artix: no systemd. The daemon is omarchy-artix's user dinit service.
++	if !haveSystemctl() && dinitServiceInstalled() {
++		if out, err := runOmarchySvcUser("enable", "--now", dinitServiceName); err != nil {
++			return fmt.Errorf("failed to start the %s dinit service: %s (%w)\nHint: start it manually with 'omamox daemon'", dinitServiceName, strings.TrimSpace(out), err)
++		}
++		if waitForDaemonSocket(cfg.SocketPath, daemonStartTimeout) {
++			return nil
++		}
++		return fmt.Errorf("started the %s dinit service, but daemon socket %s did not appear\nHint: run 'omamox daemon' or check 'dinitctl --user status omamox-daemon'", dinitServiceName, cfg.SocketPath)
++	}
+ 	return fmt.Errorf("%w: omamox daemon is not running (socket %s unreachable)\nHint: start it with 'omamox daemon' or install the service with 'omamox daemon install'", errDaemonUnitNotLoaded, cfg.SocketPath)
+ }
+ 
++// --- Artix: dinit in place of systemd (omarchy-artix-pkgs) ---
++//
++// On a system without systemctl the daemon runs as the user dinit service
++// `omamox`, which the omarchy-artix package ships (with omamox-daemon, the
++// process itself; stopping `omamox` runs `omamox shutdown` first). It is
++// enabled through omarchy-svc, omarchy-artix's systemctl-shaped front end
++// for dinitctl. Everything here is reached only when systemctl is missing.
++
++const dinitServiceName = "omamox"
++
++func haveSystemctl() bool {
++	_, err := exec.LookPath("systemctl")
++	return err == nil
++}
++
++// dinitServiceInstalled reports whether dinit's user search path has the
++// service, the counterpart of systemd's LoadState=loaded.
++func dinitServiceInstalled() bool {
++	// Never from `go test`: the suite runs CLI commands against no daemon,
++	// and building the package must not enable the builder's own service.
++	if testing.Testing() {
++		return false
++	}
++	if _, err := exec.LookPath("omarchy-svc"); err != nil {
++		return false
++	}
++	var dirs []string
++	if d := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); d != "" {
++		dirs = append(dirs, filepath.Join(d, "dinit.d"))
++	}
++	if home, err := os.UserHomeDir(); err == nil {
++		dirs = append(dirs, filepath.Join(home, ".config", "dinit.d"))
++	}
++	dirs = append(dirs, "/etc/dinit.d/user", "/usr/lib/dinit.d/user", "/usr/local/lib/dinit.d/user")
++	for _, d := range dirs {
++		if st, err := os.Stat(filepath.Join(d, dinitServiceName)); err == nil && st.Mode().IsRegular() {
++			return true
++		}
++	}
++	return false
++}
++
++func runOmarchySvcUser(args ...string) (string, error) {
++	svc, err := exec.LookPath("omarchy-svc")
++	if err != nil {
++		return "", err
++	}
++	out, err := exec.Command(svc, append([]string{"--user"}, args...)...).CombinedOutput()
++	return string(out), err
++}
++
++// installDinitService is `omamox daemon install` without systemd: nothing to
++// write (daemon.env, if any, is already written), only the service to enable.
++func installDinitService(cfg config.Config) error {
++	if !dinitServiceInstalled() {
++		return errors.New("this system has no systemd, and the omamox dinit user service was not found (the omarchy-artix package ships it, with omarchy-svc)\nHint: run the daemon by hand with 'omamox daemon'")
++	}
++	wasActive := dialUnixSocketReady(cfg.SocketPath)
++	if out, err := runOmarchySvcUser("enable", "--now", dinitServiceName); err != nil {
++		return fmt.Errorf("omarchy-svc --user enable --now %s failed: %s (%w)", dinitServiceName, strings.TrimSpace(out), err)
++	}
++	if wasActive {
++		// Restart the daemon alone: dinit brings it back (smooth-recovery)
++		// without stopping `omamox`, whose stop would shut the VMs down.
++		dc, err := exec.LookPath("dinitctl")
++		if err != nil {
++			return errors.New("enabled the omamox dinit service, but dinitctl was not found in PATH to restart the daemon")
++		}
++		if out, err := exec.Command(dc, "--user", "signal", "TERM", "omamox-daemon").CombinedOutput(); err != nil {
++			return fmt.Errorf("dinitctl --user signal TERM omamox-daemon failed: %s (%w)", strings.TrimSpace(string(out)), err)
++		}
++		time.Sleep(500 * time.Millisecond)
++		fmt.Println("Enabled the omamox dinit user service and restarted its daemon (running VMs preserved).")
++	} else {
++		fmt.Println("Enabled and started the omamox dinit user service (starts at each login; stopping it shuts the VMs down).")
++	}
++	if !waitForDaemonSocket(cfg.SocketPath, 5*time.Second) {
++		return fmt.Errorf("daemon socket %s did not appear\nHint: check 'dinitctl --user status omamox-daemon' and 'dinitctl --user catlog omamox-daemon'", cfg.SocketPath)
++	}
++	return nil
++}
++
+ func cmdOpen(cfg config.Config, addrOverride, globalToken string, newClient func() *api.Client, args []string) error {
+ 	fs := flag.NewFlagSet("open", flag.ContinueOnError)
+ 	openNew := fs.Bool("new", false, "Open directly to the New Instance modal")
+@@ -3308,6 +3401,10 @@ func cmdSystemd(cfg config.Config, args []string) error {
+ 			fmt.Printf("Wrote %s (0600)\n", envPath)
+ 		}
+ 
++		if !haveSystemctl() {
++			return installDinitService(cfg)
++		}
++
+ 		unitDir := filepath.Join(home, ".config", "systemd", "user")
+ 		if err := os.MkdirAll(unitDir, 0o755); err != nil {
+ 			return err
+@@ -3402,6 +3499,9 @@ func cmdSystemdSystem(sub, exe, sliceMemMax string, snapKeep int, snapSchedule s
+ 		return nil
+ 
+ 	case "install":
++		if !haveSystemctl() {
++			return errors.New("omamox daemon install --system needs systemd: it installs root system units and a slice for --isolate-network, which starts each VM with systemd-run. There is no dinit counterpart; use 'omamox daemon install' for the per-user daemon")
++		}
+ 		if os.Geteuid() != 0 {
+ 			return errors.New("omamox daemon install --system requires root privileges (run with sudo)")
+ 		}
+diff --git a/internal/qemu/detect.go b/internal/qemu/detect.go
+index c502ae0..fea801a 100644
+--- a/internal/qemu/detect.go
++++ b/internal/qemu/detect.go
+@@ -566,6 +566,16 @@ func CheckIsolatedDNS(resolvConfPath string) model.DoctorCheck {
+ 
+ func systemdBPFIsolationCheck() model.DoctorCheck {
+ 	const name = "Network isolation (systemd BPF)"
++	// Artix: checked before systemd-run, because omarchy-artix ships a
++	// systemd-run shim for other callers that would be found here.
++	if !hostRunsSystemd() {
++		return model.DoctorCheck{
++			Name:    name,
++			OK:      false,
++			Detail:  "this host does not run systemd (no /run/systemd/system)",
++			FixHint: "None: --isolate-network needs systemd-run and cgroup BPF IPAddressDeny, and has no dinit counterpart. VMs without --isolate-network are unaffected",
++		}
++	}
+ 	systemdRun, err := exec.LookPath("systemd-run")
+ 	if err != nil {
+ 		return model.DoctorCheck{
+@@ -670,3 +680,9 @@ func parseMemKB(line string) uint64 {
+ 	v, _ := strconv.ParseUint(fields[1], 10, 64)
+ 	return v
+ }
++
++// hostRunsSystemd is sd_booted(3): systemd is the running init.
++func hostRunsSystemd() bool {
++	st, err := os.Lstat("/run/systemd/system")
++	return err == nil && st.IsDir()
++}
+diff --git a/internal/qemu/runner.go b/internal/qemu/runner.go
+index 06303c4..25684d5 100644
+--- a/internal/qemu/runner.go
++++ b/internal/qemu/runner.go
+@@ -1243,6 +1243,12 @@ func LaunchWithBoot(vm *model.VM, paths VMPaths, boot BootOptions, caps Capabili
+ }
+ 
+ func launchHardenedIsolatedVM(vm *model.VM, paths VMPaths, boot BootOptions, caps Capabilities, qemuArgs []string, logFile *os.File, cleanupHelpers func()) (int, error) {
++	// Artix: checked before systemd-run, because omarchy-artix ships a
++	// systemd-run shim for other callers that would be found here.
++	if !hostRunsSystemd() {
++		cleanupHelpers()
++		return 0, fmt.Errorf("isolate_network requested for VM %q, but this host does not run systemd: --isolate-network starts each VM as a transient systemd system service (systemd-run, cgroup BPF IPAddressDeny) and has no dinit counterpart. Create the VM without --isolate-network, and turn the isolate_network default off if it is set ('omamox defaults')", vm.Name)
++	}
+ 	systemdRunBin, err := exec.LookPath("systemd-run")
+ 	if err != nil {
+ 		cleanupHelpers()
