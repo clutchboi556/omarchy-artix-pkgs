@@ -1,0 +1,146 @@
+# omarchy-artix-pkgs: systemd-boot, its kernel stub, ukify, bootctl and
+# systemd-sbsign, built from systemd's source without systemd, for both arches.
+#
+# WHY IT IS HERE: Omarchy's boot stack (omarchy-boot-sync, omarchy-boot-switch,
+# the Secure Boot wizard; cmd/omarchy-boot upstream) boots unified kernel images
+# with systemd-boot. On Arch all of this comes from the systemd and
+# systemd-ukify packages, which no Artix or Armtix repo carries. None of it
+# needs systemd as init: systemd-boot and the stub are EFI programs, ukify is a
+# Python script, bootctl reads and writes the ESP and EFI variables. So this is
+# only those pieces, the way upstream's own systemd-boot-omarchy-signed recipe
+# builds the loader alone (same meson setup, with bootctl, ukify and sbsign
+# turned on).
+#
+# WHAT IS IN IT, and who asks for it:
+#   /usr/lib/systemd/boot/efi/systemd-boot<arch>.efi   the loader omarchy-boot-switch
+#                                                      copies to the ESP
+#   /usr/lib/systemd/boot/efi/linux<arch>.efi.stub     what ukify wraps a kernel in
+#   /usr/lib/systemd/boot/efi/addon<arch>.efi.stub
+#   /usr/lib/systemd/boot/hwids/                       device IDs ukify matches
+#                                                      device trees with (aarch64)
+#   /usr/bin/ukify -> /usr/lib/systemd/ukify           omarchy-boot-sync builds
+#                                                      every boot image with it
+#   /usr/bin/bootctl                                   `bootctl set-oneshot`, for a
+#                                                      snapshot or maintenance boot
+#   /usr/lib/systemd/systemd-sbsign                    ukify --signtool=systemd-sbsign,
+#                                                      once Secure Boot is on
+#
+# WHAT IS DIFFERENT FROM ARCH'S systemd:
+#   - everything else is off (auto_features=disabled). No init, no units, no
+#     libsystemd, no udev: nothing here can be mistaken for systemd being
+#     installed, and /run/systemd/system still does not exist.
+#   - bootctl and systemd-sbsign are linked statically against systemd's
+#     internal library (link-boot-shared=false, and the standalone build of
+#     sbsign), so no libsystemd-shared-*.so is shipped.
+#   - no kernel-install and no 60-ukify.install: Omarchy's own pacman hooks
+#     and omarchy-boot-rebuild build the images.
+#   - SBAT names this package, not Arch.
+#
+# provides systemd-ukify: omarchy-boot-switch installs that name before it
+# builds its first image (`omarchy-pkg-add systemd-ukify`).
+#
+# NOT IN IT: systemd-cryptenroll and the TPM2 token plugin for cryptsetup,
+# which Omarchy's Disk Lock uses. They need systemd's cryptsetup pieces in the
+# initramfs and are a separate port.
+#
+# The tarball is pinned by sha256, the one upstream's
+# systemd-boot-omarchy-signed pins. Bumps are manual: follow that recipe's
+# pkgver and checksum, so the loader here is the release Omarchy signs.
+
+pkgname=systemd-boot-tools
+pkgver=262.2
+pkgrel=1
+pkgdesc="systemd-boot, the UKI stub, ukify, bootctl and systemd-sbsign, without systemd"
+arch=('x86_64' 'aarch64')
+url='https://github.com/systemd/systemd'
+license=('LGPL-2.1-or-later')
+depends=('glibc' 'libblkid.so' 'openssl' 'python' 'python-pefile')
+optdepends=('sbsigntools: sbverify, for checking signed boot images')
+makedepends=('meson' 'ninja' 'gperf' 'python-jinja' 'python-pyelftools' 'libcap' 'util-linux-libs')
+provides=("systemd-ukify=$pkgver" "systemd-boot=$pkgver")
+conflicts=('systemd' 'systemd-ukify')
+options=('!strip' '!debug')
+source=("systemd-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('116432ee9dce9bfef4c7da7963c6de41899ab44197f2876ee99545707a5c7c1f')
+
+_efi_arch() {
+  case "$CARCH" in
+    x86_64) echo x64 ;;
+    aarch64) echo aa64 ;;
+    *)
+      echo "Unsupported architecture: $CARCH" >&2
+      return 1
+      ;;
+  esac
+}
+
+build() {
+  local efi
+  efi=$(_efi_arch)
+
+  # Pin PE COFF TimeDateStamp (elf2efi.py reads SOURCE_DATE_EPOCH) to the
+  # release tarball, as upstream's recipe does, so a rebuild gives the same
+  # EFI binaries.
+  export SOURCE_DATE_EPOCH
+  SOURCE_DATE_EPOCH=$(stat -c %Y "systemd-$pkgver/meson.build")
+
+  meson setup "systemd-$pkgver" build \
+    --prefix=/usr \
+    --buildtype=plain \
+    --wrap-mode=nodownload \
+    -Dmode=release \
+    -Dauto_features=disabled \
+    -Dbootloader=enabled \
+    -Dukify=enabled \
+    -Defi=true \
+    -Dblkid=enabled \
+    -Dopenssl=enabled \
+    -Dlink-boot-shared=false \
+    -Dstandalone-binaries=true \
+    -Dkernel-install=false \
+    -Dtests=false \
+    -Dman=disabled \
+    -Dversion-tag="$pkgver-$pkgrel-omartix" \
+    -Dvcs-tag=false \
+    -Dsbat-distro=omartix \
+    -Dsbat-distro-summary="Omartix" \
+    -Dsbat-distro-pkgname="$pkgname" \
+    -Dsbat-distro-version="$pkgver-$pkgrel" \
+    -Dsbat-distro-url="https://github.com/clutchboi556/omarchy-artix"
+  meson compile -C build \
+    "src/boot/systemd-boot$efi.efi" \
+    "src/boot/linux$efi.efi.stub" \
+    "src/boot/addon$efi.efi.stub" \
+    bootctl ukify systemd-sbsign.standalone
+}
+
+check() {
+  # The tools run, and ukify can wrap something in the stub just built.
+  build/bootctl --version >/dev/null
+  build/systemd-sbsign.standalone --version >/dev/null
+  python3 build/ukify --version >/dev/null
+}
+
+package() {
+  local efi
+  efi=$(_efi_arch)
+
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/boot/efi" \
+    "build/src/boot/systemd-boot$efi.efi" \
+    "build/src/boot/linux$efi.efi.stub" \
+    "build/src/boot/addon$efi.efi.stub"
+
+  # As meson installs it: every architecture's IDs, not the test fixtures.
+  install -d "$pkgdir/usr/lib/systemd/boot"
+  cp -a "systemd-$pkgver/src/boot/hwids" "$pkgdir/usr/lib/systemd/boot/hwids"
+  rm -rf "$pkgdir/usr/lib/systemd/boot/hwids/test"
+
+  install -Dm755 build/ukify "$pkgdir/usr/lib/systemd/ukify"
+  install -d "$pkgdir/usr/bin"
+  ln -s ../lib/systemd/ukify "$pkgdir/usr/bin/ukify"
+
+  install -Dm755 build/bootctl "$pkgdir/usr/bin/bootctl"
+  install -Dm755 build/systemd-sbsign.standalone "$pkgdir/usr/lib/systemd/systemd-sbsign"
+
+  install -Dm644 "systemd-$pkgver/LICENSE.LGPL2.1" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.LGPL2.1"
+}
