@@ -58,7 +58,11 @@ depends=('glibc' 'libblkid.so' 'openssl' 'python' 'python-pefile')
 optdepends=('sbsigntools: sbverify, for checking signed boot images')
 makedepends=('meson' 'ninja' 'gperf' 'python-jinja' 'python-pyelftools' 'libcap' 'util-linux-libs')
 provides=("systemd-ukify=$pkgver" "systemd-boot=$pkgver")
-conflicts=('systemd' 'systemd-ukify')
+# Not 'systemd': artix-archlinux-support provides that name (an empty stand-in,
+# so Arch's packages install), and a conflict with it would have pacman remove
+# that package to install this one. A real systemd would still be refused, as
+# a file conflict: it owns the same paths.
+conflicts=('systemd-ukify')
 options=('!strip' '!debug')
 source=("systemd-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('116432ee9dce9bfef4c7da7963c6de41899ab44197f2876ee99545707a5c7c1f')

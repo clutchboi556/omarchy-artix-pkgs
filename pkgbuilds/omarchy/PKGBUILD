@@ -13,6 +13,16 @@
 # files on both sides, so both halves must come from the same patched tree, and
 # a split package makes that impossible to get wrong.
 #
+# AND A THIRD: omarchy-boot-systemd, upstream's pkgbuilds/omarchy-boot-systemd.
+# omarchy-boot-switch installs it to finish a switch from Limine to
+# systemd-boot: two pacman hooks that turn every initramfs build into an
+# Omarchy boot image, and the snapper plugin that gives each snapshot a boot
+# entry. Upstream builds it from the same release commit as omarchy; here it
+# has to come from the patched tree, because omarchy-artix patch 0089 changes
+# the snapper plugin (it started a systemd unit). Its depends name
+# systemd-boot-tools (this repo) where upstream's name systemd.
+# Nothing depends on it and no box has it until a switch installs it.
+#
 # Themes are NOT in here. They are 66 MB of wallpapers that change every few
 # weeks, while this recipe's version moves with every patch commit. See
 # pkgbuilds/omarchy-themes.
@@ -49,7 +59,7 @@
 # ⚠ omarchy-artix is a PRIVATE repo, so CI needs a token to fetch it. Until
 #   that exists, CI cannot build this recipe.
 pkgbase=omarchy
-pkgname=('omarchy' 'omarchy-settings')
+pkgname=('omarchy' 'omarchy-settings' 'omarchy-boot-systemd')
 _commit=a5ff70448c7a0481b89f8b3e0070ba987bcbdc1e
 _tag=4.6.0
 _since=1686
@@ -432,4 +442,23 @@ package_omarchy-settings() {
   install -Dm755 bin/omarchy-upload-log "$pkgdir/usr/bin/omarchy-upload-log"
   install -Dm755 bin/omarchy-debug "$pkgdir/usr/bin/omarchy-debug"
   install -Dm755 bin/omarchy-debug-idle "$pkgdir/usr/bin/omarchy-debug-idle"
+}
+
+package_omarchy-boot-systemd() {
+  pkgdesc='Omarchy boot stack for Artix: systemd-boot with boot images and snapshot entries'
+  # systemd-boot-tools is the loader, the stub, ukify and bootctl, built
+  # without systemd; upstream depends on systemd and systemd-ukify for them.
+  depends=('systemd-boot-tools' 'efibootmgr' 'snapper' 'mkinitcpio')
+  provides=('omarchy-boot')
+  conflicts=('omarchy-boot' 'limine-mkinitcpio-hook' 'limine-snapper-sync' 'limine')
+
+  cd "$srcdir/omarchy"
+  install -Dm644 default/boot/pacman/90-mkinitcpio-install.hook "$pkgdir/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
+  install -Dm644 default/boot/pacman/60-mkinitcpio-remove.hook "$pkgdir/etc/pacman.d/hooks/60-mkinitcpio-remove.hook"
+  install -Dm755 default/boot/snapper/20-omarchy-boot "$pkgdir/usr/lib/snapper/plugins/20-omarchy-boot"
+  # The plugin must be the patched one: upstream's starts a systemd unit.
+  if grep -q 'systemctl' "$pkgdir/usr/lib/snapper/plugins/20-omarchy-boot"; then
+    echo "the snapper plugin still calls systemctl; omarchy-artix patch 0089 is not in this series" >&2
+    return 1
+  fi
 }
