@@ -253,6 +253,7 @@ _etc_ship=(
   etc/sudoers.d/omarchy-chromium-claude
   etc/sudoers.d/omarchy-dns
   etc/sudoers.d/omarchy-locale-generate
+  etc/sudoers.d/omarchy-login
   etc/sudoers.d/omarchy-network-speedtest
   etc/sudoers.d/omarchy-passwd-tries
   etc/sudoers.d/omarchy-sudo-no-lecture
@@ -266,6 +267,7 @@ _etc_ship=(
   etc/sysctl.d/99-omarchy-nmi-watchdog.conf
   etc/sysctl.d/99-omarchy-sysctl.conf
   etc/tmpfiles.d/omarchy-intel-hwp-boost.conf
+  etc/tmpfiles.d/omarchy-people.conf
   etc/tmpfiles.d/omarchy-power-profiles.conf
   etc/tmpfiles.d/omarchy-thp.conf
   etc/tmpfiles.d/omarchy-zswap.conf
