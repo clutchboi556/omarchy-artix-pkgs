@@ -60,11 +60,11 @@
 #   that exists, CI cannot build this recipe.
 pkgbase=omarchy
 pkgname=('omarchy' 'omarchy-settings' 'omarchy-boot-systemd')
-_commit=8b3e21fbdf68fca28f75512d18d93f09e4960230
+_commit=bc3254405d59b7e902ef56164b37b4b1ba277b99
 _tag=4.6.0
-_since=1695
-_artix_commit=cf9b87101301e00da7327d73a544f54221a33946
-_series=509
+_since=1772
+_artix_commit=737e0f13b49fd2d395ebeeefa585e70a4de94aa5
+_series=514
 pkgver=${_tag}.r${_since}.g${_commit:0:7}.a${_series}
 pkgrel=1
 pkgdesc='Omarchy for Artix: upstream at the omarchy-artix PIN plus the Artix patch series'
