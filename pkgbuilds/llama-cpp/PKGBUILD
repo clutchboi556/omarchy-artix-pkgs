@@ -1,0 +1,56 @@
+# omarchy-artix-pkgs: llama.cpp for x86_64, from omarchy's own recipe.
+#
+# WHY IT IS HERE: omarchy-voice-commands (the model behind Omi's quick
+# commands, in omarchy's base package list since upstream #26102) depends on
+# llama-cpp, and no Artix repo carries it. Arch has one for x86_64, but it is
+# built on Arch's ggml package, whose recipe needs cuda, the ROCm toolchain,
+# openvino and nccl to build, none of which Artix carries, so Arch's recipes
+# cannot be built here. omarchy's recipe (omacom/omarchy-pkgs,
+# pkgbuilds/llama-cpp, written for aarch64 where Arch Linux ARM has no
+# llama.cpp) keeps its own ggml and runs on the processor only, with every
+# CPU variant built and picked at run time. This is that recipe as of
+# omarchy-pkgs 3464b484 with nothing changed but arch=. (aarch64 is an
+# `omarchy` entry in packages.txt: the same recipe, built against Armtix.)
+#
+# No GPU backend: omarchy's has none either.
+#
+# Bumps are manual: copy pkgver and sha256sums from omarchy's recipe, so both
+# arches carry the same version.
+# Maintainer: The Omarchy Authors
+# Arch builds llama.cpp for x86_64 only, and Arch Linux ARM doesn't have it. Drop this once it does.
+# It keeps its own ggml, and runs on the processor.
+pkgname=llama-cpp
+pkgver=1.3.0
+pkgrel=1
+pkgdesc='LLM inference in C/C++'
+arch=('x86_64')
+url='https://github.com/ggml-org/llama.cpp'
+license=('MIT')
+depends=('glibc' 'libgcc' 'libgomp' 'libstdc++' 'openssl')
+makedepends=('cmake')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('dd8df5a3c2ce85d42f6a5fbaedfaac9211916fa39c1ed5b2ddf34bbc6b1f097c')
+
+build() {
+  cmake -S "llama.cpp-${pkgver}" -B build \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBDIR=lib/llama-cpp \
+    -DCMAKE_INSTALL_RPATH=/usr/lib/llama-cpp \
+    -DGGML_BACKEND_DL=ON \
+    -DGGML_BACKEND_DIR=/usr/lib/llama-cpp \
+    -DGGML_CPU_ALL_VARIANTS=ON \
+    -DGGML_NATIVE=OFF \
+    -DLLAMA_BUILD_APP=OFF \
+    -DLLAMA_BUILD_EXAMPLES=OFF \
+    -DLLAMA_BUILD_TESTS=OFF \
+    -DLLAMA_BUILD_UI=OFF \
+    -DLLAMA_USE_PREBUILT_UI=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="${pkgdir}" cmake --install build
+  rm -r "${pkgdir}/usr/include" "${pkgdir}/usr/lib/llama-cpp/"{cmake,pkgconfig}
+  install -Dm644 "llama.cpp-${pkgver}/LICENSE" -t "${pkgdir}/usr/share/licenses/${pkgname}"
+}

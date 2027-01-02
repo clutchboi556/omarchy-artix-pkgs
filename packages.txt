@@ -200,6 +200,16 @@ mirror  ollama aarch64
 mirror  ollama-vulkan aarch64
 local   ollama x86_64
 local   ssh-tpm-agent aarch64,x86_64
+# Omi's quick commands (upstream #26102 put omarchy-voice-commands in the base
+# package list, 2027-01-02): the model is arch=any, omarchy's build on both.
+# It depends on llama-cpp, in no Artix or Armtix repo: aarch64 is omarchy's
+# recipe built here; x86_64 is the same recipe with arch= changed (see the
+# recipe's header for why not Arch's). llama-cpp first: build order.
+# NOT carried: omarchy-voice and omarchy-speech, the rest of Omi's voice
+# stack, which boxes still get through omarchy-artix-repo.
+omarchy llama-cpp
+local   llama-cpp x86_64
+mirror  omarchy-voice-commands aarch64,x86_64
 # Omarchy Cloud (upstream #23428), the headless cloud-VM profile: its image is
 # provisioned by cloud-init, which no Artix or Armtix repo carries and whose
 # Arch recipe depends on systemd. Built without it; the dinit services for its
